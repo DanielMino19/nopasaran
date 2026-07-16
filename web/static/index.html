@@ -248,6 +248,28 @@
   .device-row-status.ok { color: var(--signal); }
   .device-row-status.paused { color: var(--alert); }
   .device-row-actions { display: flex; gap: 8px; align-items: center; }
+
+  .dns-warning {
+    margin: 20px 0; padding: 18px 22px; border-radius: 10px;
+    background: linear-gradient(180deg, rgba(240,136,62,.10), var(--panel));
+    border: 1px solid var(--alert);
+  }
+  .dns-warning-title {
+    font-size: 16px; font-weight: 600; color: var(--alert); margin-bottom: 6px;
+  }
+  .dns-warning-text { font-size: 14px; line-height: 1.6; margin-bottom: 14px; }
+  .dns-warning-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+  .dns-help {
+    margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line);
+  }
+  .dns-help ol { padding-left: 20px; line-height: 1.9; font-size: 14px; }
+  .dns-help .ip-highlight {
+    font-family: var(--mono); background: var(--void);
+    border: 1px solid var(--line); border-radius: 4px; padding: 1px 6px;
+  }
+  .dns-help .fineprint {
+    font-size: 11px; color: var(--ink-dim); margin-top: 10px;
+  }
   footer {
     text-align: center; color: var(--ink-dim); font-family: var(--mono);
     font-size: 11px; margin-top: 24px;
@@ -262,6 +284,23 @@
   </div>
   <span class="commit" id="commit">—</span>
 </header>
+
+<div class="dns-warning" id="dns-warning" hidden>
+  <div class="dns-warning-title">⚠ Este dispositivo no está usando el bloqueador todavía</div>
+  <div class="dns-warning-text">
+    Probamos cargar un anuncio de prueba desde este aparato y se cargó sin
+    problema. Eso pasa casi siempre por lo mismo: tu router todavía no sabe
+    que tiene que usar NoPasarán para resolver direcciones de internet (esto
+    se llama "DNS"). Es normal la primera vez — abajo te mostramos cómo
+    arreglarlo, de dos formas:
+  </div>
+  <div class="dns-warning-actions">
+    <button id="btn-dns-device">Arreglarlo solo en este celular/PC</button>
+    <button id="btn-dns-router" class="chip-ghost">Arreglarlo para toda la casa (router)</button>
+  </div>
+  <div class="dns-help" id="dns-help-device" hidden></div>
+  <div class="dns-help" id="dns-help-router" hidden></div>
+</div>
 
 <div class="lifeline">
   <div class="pulse" id="pulse"></div>
@@ -377,6 +416,122 @@ const $ = (id) => document.getElementById(id);
 async function api(path, opts) {
   const r = await fetch(path, opts);
   return r.json();
+}
+
+// ---------------------------------------------------------- ¿me está filtrando?
+//
+// Intenta cargar un recurso de un dominio de anuncios que NoPasarán bloquea
+// por defecto. Si se llega a cargar, es que ESTE dispositivo no está
+// resolviendo direcciones a través del filtro (normalmente porque el router
+// todavía no lo tiene configurado como DNS). No se manda ni se guarda
+// ningún dato: solo se mide si el pedido pudo conectarse o no.
+async function pareceFiltrado() {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 2500);
+  try {
+    await fetch('https://doubleclick.net/favicon.ico', {
+      mode: 'no-cors', cache: 'no-store', signal: controller.signal,
+    });
+    return false; // se pudo conectar: nadie lo está bloqueando
+  } catch (e) {
+    return true; // se cortó (bloqueado o sin respuesta): buena señal
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+function detectarPlataforma() {
+  const ua = navigator.userAgent || '';
+  if (/android/i.test(ua)) return 'android';
+  if (/iphone|ipad|ipod/i.test(ua)) return 'ios';
+  return 'otro';
+}
+
+async function getIpDelAparato() {
+  try {
+    const n = await api('/api/network');
+    return (n.current_ip || '').split('/')[0] || 'la IP de este panel';
+  } catch (e) {
+    return 'la IP de este panel';
+  }
+}
+
+function pasosPorPlataforma(plataforma, ip) {
+  if (plataforma === 'android') {
+    return {
+      deeplink: 'intent://#Intent;action=android.settings.WIFI_SETTINGS;end',
+      pasos: [
+        'Abrí Ajustes → Wi-Fi.',
+        'Mantené tocada la red WiFi a la que estás conectado y elegí "Modificar red".',
+        'Tocá "Opciones avanzadas" y cambiá "DNS" de "Automático" a "Privado" o "Manual".',
+        `Escribí esta dirección como DNS: <span class="ip-highlight">${ip}</span>`,
+        'Guardá los cambios (puede pedirte reconectarte a la red).',
+      ],
+    };
+  }
+  if (plataforma === 'ios') {
+    return {
+      deeplink: 'App-prefs:root=WIFI',
+      pasos: [
+        'Abrí Ajustes → Wi-Fi.',
+        'Tocá el ícono ⓘ que está al lado del nombre de tu red WiFi.',
+        'Bajá hasta "Configurar DNS" y cambiá de "Automático" a "Manual".',
+        `Borrá los DNS que aparecen y agregá esta dirección: <span class="ip-highlight">${ip}</span>`,
+        'Volvé atrás: los cambios se guardan solos.',
+      ],
+    };
+  }
+  return {
+    deeplink: null,
+    pasos: [
+      'Abrí la configuración de red o WiFi de tu dispositivo.',
+      'Buscá la opción de "DNS" (a veces está en "Avanzado" o "Propiedades de red").',
+      `Configurala en forma manual con esta dirección: <span class="ip-highlight">${ip}</span>`,
+    ],
+  };
+}
+
+$('btn-dns-device').onclick = async () => {
+  const box = $('dns-help-device');
+  $('dns-help-router').hidden = true;
+  if (!box.hidden) { box.hidden = true; return; }
+  const ip = await getIpDelAparato();
+  const { deeplink, pasos } = pasosPorPlataforma(detectarPlataforma(), ip);
+  box.innerHTML = `
+    <ol>${pasos.map(p => `<li>${p}</li>`).join('')}</ol>
+    ${deeplink ? `<a href="${deeplink}"><button>Abrir configuración de WiFi</button></a>` : ''}
+    <div class="fineprint">Esto solo arregla este celular/PC. Los demás dispositivos de la
+    casa van a seguir viendo anuncios hasta que lo configures en el router (ver la otra opción).
+    ${deeplink ? 'El botón de arriba no funciona en todos los navegadores o versiones — si no pasa nada, seguí los pasos a mano.' : ''}</div>`;
+  box.hidden = false;
+};
+
+$('btn-dns-router').onclick = async () => {
+  const box = $('dns-help-router');
+  $('dns-help-device').hidden = true;
+  if (!box.hidden) { box.hidden = true; return; }
+  const ip = await getIpDelAparato();
+  box.innerHTML = `
+    <ol>
+      <li>Entrá a la configuración de tu router: normalmente escribiendo su
+        dirección en el navegador (suele ser <span class="ip-highlight">192.168.1.1</span>
+        o <span class="ip-highlight">192.168.0.1</span> — está impresa en una etiqueta
+        debajo o atrás del router, junto con el usuario y contraseña de administrador).</li>
+      <li>Buscá una sección llamada "DNS", "Internet" o "WAN"/"LAN".</li>
+      <li>Cambiá el DNS de "Automático" a "Manual" y escribí esta dirección:
+        <span class="ip-highlight">${ip}</span></li>
+      <li>Guardá los cambios (algunos routers piden reiniciar).</li>
+    </ol>
+    <div class="fineprint">Con esto, cualquier dispositivo que se conecte a tu WiFi
+    va a usar el filtro automáticamente, sin configurar nada en cada uno — es el
+    arreglo recomendado. Consejo: asignale antes una IP fija a NoPasarán (sección
+    "Dirección IP fija" más abajo) para que el router siempre apunte a la dirección correcta.</div>`;
+  box.hidden = false;
+};
+
+async function chequearFiltrado() {
+  const filtrado = await pareceFiltrado();
+  $('dns-warning').hidden = filtrado; // si ya está filtrado, no hace falta el aviso
 }
 
 let countdownTimer = null;
@@ -673,11 +828,15 @@ loadNetwork();
 loadDevices();
 loadConfig();
 checkVersion();
+chequearFiltrado();
 setInterval(loadStatus, 8000);
 // El estado del dispositivo se refresca solo si no hay una cuenta en curso,
 // para no reiniciar visualmente el reloj cada pocos segundos.
 setInterval(() => { if (!countdownTimer) loadDevice(); }, 8000);
 setInterval(loadDevices, 15000);
+// El chequeo de filtrado es liviano y poco frecuente a propósito: no hace
+// falta espiar la conexión del usuario a cada rato para saber esto.
+setInterval(chequearFiltrado, 60000);
 </script>
 </body>
 </html>

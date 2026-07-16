@@ -40,8 +40,14 @@ servidor.
   pasa con cualquier DNS, filtrado o no. Vos elegís ese resolver desde el
   admin de Pi-hole; si te importa la privacidad de esas consultas, podés usar
   uno que soporte DNS-over-HTTPS/TLS.
+- **Chequeo de "¿me está filtrando?" desde tu navegador**: el panel intenta
+  cargar un recurso de un dominio de anuncios conocido (`doubleclick.net`)
+  para avisarte si tu dispositivo todavía no está usando el filtro (por
+  ejemplo, porque el router no lo tiene configurado como DNS). Es un pedido
+  de red normal de tu propio navegador, no manda ni guarda ningún dato: solo
+  se fija si el pedido pudo conectarse o no.
 - **Nada más.** No hay telemetría propia de NoPasarán, no hay analytics, no
-  hay llamadas a servidores de terceros más allá de las dos de arriba.
+  hay llamadas a servidores de terceros más allá de las de arriba.
 
 ## Qué NO hace
 

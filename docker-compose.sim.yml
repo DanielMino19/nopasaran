@@ -1,12 +1,13 @@
 services:
   # Override de simulación: acota recursos para probar en esta PC como si
-  # corriera en hardware barato (Raspberry Pi Zero 2 W: 512MB RAM, 1 vCPU).
+  # corriera en el hardware barato real (1GB RAM total, ej. Orange Pi Zero 3
+  # gama baja). Se deja margen para el SO del host (~120MB de 1024MB).
   # Uso:
   #   docker compose -f docker-compose.yml -f docker-compose.sim.yml up -d --build
   pihole:
-    mem_limit: "384m"
-    cpus: "0.6"
+    mem_limit: "700m"
+    cpus: "1.5"
 
   panel:
-    mem_limit: "128m"
-    cpus: "0.4"
+    mem_limit: "200m"
+    cpus: "0.5"
