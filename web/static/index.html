@@ -517,7 +517,9 @@ $('btn-dns-router').onclick = async () => {
         dirección en el navegador (suele ser <span class="ip-highlight">192.168.1.1</span>
         o <span class="ip-highlight">192.168.0.1</span> — está impresa en una etiqueta
         debajo o atrás del router, junto con el usuario y contraseña de administrador).</li>
-      <li>Buscá una sección llamada "DNS", "Internet" o "WAN"/"LAN".</li>
+      <li>Buscá una sección de DNS. Según el router puede estar en "Internet"/"WAN",
+        en "LAN", o en <b>"Service" → "DHCP Server"</b> (ahí suele estar en routers
+        más simples, en campos llamados "DNS1"/"DNS2"/"DNS3").</li>
       <li>Cambiá el DNS de "Automático" a "Manual" y escribí esta dirección:
         <span class="ip-highlight">${ip}</span></li>
       <li>Guardá los cambios (algunos routers piden reiniciar).</li>
@@ -525,7 +527,11 @@ $('btn-dns-router').onclick = async () => {
     <div class="fineprint">Con esto, cualquier dispositivo que se conecte a tu WiFi
     va a usar el filtro automáticamente, sin configurar nada en cada uno — es el
     arreglo recomendado. Consejo: asignale antes una IP fija a NoPasarán (sección
-    "Dirección IP fija" más abajo) para que el router siempre apunte a la dirección correcta.</div>`;
+    "Dirección IP fija" más abajo) para que el router siempre apunte a la dirección correcta.
+    <br><br>Si hay más de un campo de DNS (DNS1/DNS2/DNS3) y el router tira un error
+    raro de "IP inválida" al dejar los que sobran en 0.0.0.0, probá completar todos
+    los campos con esta misma dirección en vez de dejarlos en 0.0.0.0 — es un bug
+    conocido de algunos routers baratos, no un problema de esta dirección.</div>`;
   box.hidden = false;
 };
 

@@ -27,6 +27,7 @@ app = Flask(__name__, static_folder="static", static_url_path="")
 REPO_DIR = os.environ.get("REPO_DIR", "/repo")
 NETPLAN_FILE = "/etc/netplan/99-nopasaran.yaml"
 PANEL_PORT = int(os.environ.get("PANEL_PORT", "8088"))
+LOCAL_DOMAIN = os.environ.get("LOCAL_DOMAIN", "nopasaran.lan")
 
 # --- API de Pi-hole v6 -------------------------------------------------------
 PIHOLE_URL = os.environ.get("PIHOLE_URL", "http://127.0.0.1")
@@ -121,13 +122,31 @@ class Pihole:
         except urllib.error.HTTPError:
             return []
 
-    def add_local_a(self, host, ip):
-        """Registro A local: host -> ip (para el dominio .lan)."""
+    def set_local_a(self, host, ip):
+        """Registro A local: host -> ip (para el dominio .lan).
+
+        La API de Pi-hole solo permite agregar/borrar registros individuales,
+        no "reemplazar" uno existente: si la IP cambió (ej. al configurar una
+        IP fija nueva) y no se borra el registro viejo, el dominio local
+        queda resolviendo a las DOS direcciones (la vieja y la nueva), y
+        cualquiera puede terminar conectándose a la que ya no existe.
+        """
         self.auth()
-        rec = f"{ip} {host}"
-        return self._req(
-            "PUT", f"/config/dns/hosts/{urllib.parse.quote(rec)}"
-        )
+        target = f"{ip} {host}"
+        try:
+            hosts = self._req("GET", "/config/dns/hosts") \
+                .get("config", {}).get("dns", {}).get("hosts", [])
+        except Exception:  # noqa: BLE001
+            hosts = []
+        already_set = target in hosts
+        for entry in hosts:
+            if entry.endswith(f" {host}") and entry != target:
+                self._req(
+                    "DELETE", f"/config/dns/hosts/{urllib.parse.quote(entry)}"
+                )
+        if already_set:
+            return {"already_set": True}
+        return self._req("PUT", f"/config/dns/hosts/{urllib.parse.quote(target)}")
 
 
 pihole = Pihole()
@@ -270,6 +289,20 @@ def network_set():
     else:
         result = {"ok": False, "backend": backend,
                    "output": f"Backend de red no soportado: {backend}"}
+
+    if result.get("ok"):
+        # El dominio local (nopasaran.lan) apunta a una IP fija guardada en
+        # Pi-hole: si la IP del equipo cambió acá y no se actualiza también
+        # ahí, el dominio sigue resolviendo a la dirección vieja.
+        try:
+            pihole.set_local_a(LOCAL_DOMAIN, data["ip_cidr"].split("/")[0])
+        except Exception as exc:  # noqa: BLE001
+            result["output"] = (result.get("output") or "") + (
+                f"\n\n(No se pudo actualizar el dominio local "
+                f"{LOCAL_DOMAIN}, puede seguir apuntando a la IP vieja: "
+                f"{exc})"
+            )
+
     if warning:
         result["output"] = warning + "\n\n" + (result.get("output") or "")
     return jsonify(result)
@@ -688,7 +721,7 @@ def config_get():
         "ok": True,
         "auto_update": cfg.get("auto_update", True),
         "tz": os.environ.get("TZ", ""),
-        "local_domain": os.environ.get("LOCAL_DOMAIN", "nopasaran.lan"),
+        "local_domain": LOCAL_DOMAIN,
     })
 
 
