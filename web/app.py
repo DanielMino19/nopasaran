@@ -680,6 +680,40 @@ def _expiry_watcher():
 threading.Thread(target=_expiry_watcher, daemon=True).start()
 
 
+# Directiva de dnsmasq que limita cuánto puede durar una respuesta en caché.
+# Sin esto, un dominio resuelto mientras un dispositivo estaba en pausa
+# queda cacheado con el TTL real que le puso el servidor de destino (pueden
+# ser varios minutos), así que reactivar el bloqueo tarda en notarse en el
+# celular. Con un tope bajo, tanto pausar como reactivar se notan rápido y
+# de forma pareja, en vez de depender del TTL de cada dominio.
+_SHORT_TTL_DIRECTIVE = "max-ttl=30"
+
+
+def _ensure_short_ttl():
+    """Al arrancar, se fija (una vez) de que el TTL máximo esté acotado.
+
+    Reintenta hasta que Pi-hole esté arriba; no hace falta que corra de
+    nuevo salvo que se reinicie el volumen de datos de Pi-hole desde cero.
+    """
+    for _ in range(30):
+        try:
+            pihole.auth()
+            lines = pihole._req("GET", "/config/misc/dnsmasq_lines") \
+                .get("config", {}).get("misc", {}).get("dnsmasq_lines", [])
+            if _SHORT_TTL_DIRECTIVE not in lines:
+                pihole._req(
+                    "PUT",
+                    f"/config/misc/dnsmasq_lines/"
+                    f"{urllib.parse.quote(_SHORT_TTL_DIRECTIVE)}",
+                )
+            return
+        except Exception:  # noqa: BLE001
+            time.sleep(5)
+
+
+threading.Thread(target=_ensure_short_ttl, daemon=True).start()
+
+
 # --------------------------------------------------------------- config
 
 _config_file = Path(os.environ.get("REPO_DIR", "/repo")) / "data" / "config.json"
