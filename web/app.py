@@ -496,13 +496,11 @@ def _pause_client(ip, comment):
     pihole.ensure_group()
     gid = pihole.group_id(UNFILTERED_GROUP)
     pihole.set_client_group(ip, [gid], comment=comment)
-    _reload_lists()
 
 
 def _resume_client(ip):
     # Grupo 0 = Default (con todas las listas). Reactiva el bloqueo.
     pihole.set_client_group(ip, [0], comment=f"activo NoPasaran {ip}")
-    _reload_lists()
 
 
 def _do_pause(ip, minutes):
@@ -652,14 +650,6 @@ def devices_resume(ip):
         return jsonify(_do_resume(ip))
     except Exception as exc:  # noqa: BLE001
         return jsonify({"ok": False, "ip": ip, "error": str(exc)})
-
-
-def _reload_lists():
-    """Aplica los cambios de grupos recargando gravity/DNS."""
-    try:
-        pihole._req("POST", "/action/gravity")
-    except Exception:  # noqa: BLE001
-        run(["docker", "exec", PIHOLE_CONTAINER, "pihole", "reloadlists"])
 
 
 def _expiry_watcher():
