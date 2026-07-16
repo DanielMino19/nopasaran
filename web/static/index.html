@@ -226,6 +226,28 @@
   .kv:last-child { border: 0; }
   .kv .k { color: var(--ink-dim); font-family: var(--mono); font-size: 12px; }
   .kv .v { font-family: var(--mono); }
+
+  select {
+    background: var(--void); border: 1px solid var(--line);
+    color: var(--ink); font-family: var(--mono); font-size: 13px;
+    padding: 7px 10px; border-radius: 6px;
+  }
+  button.badge { background: none; cursor: pointer; font-family: var(--mono); }
+
+  .device-row {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line);
+    flex-wrap: wrap;
+  }
+  .device-row:last-child { border-bottom: 0; }
+  .device-row-name { font-size: 14px; font-weight: 500; }
+  .device-row-meta {
+    font-family: var(--mono); font-size: 11px; color: var(--ink-dim); margin-top: 2px;
+  }
+  .device-row-status { font-family: var(--mono); font-size: 12px; white-space: nowrap; }
+  .device-row-status.ok { color: var(--signal); }
+  .device-row-status.paused { color: var(--alert); }
+  .device-row-actions { display: flex; gap: 8px; align-items: center; }
   footer {
     text-align: center; color: var(--ink-dim); font-family: var(--mono);
     font-size: 11px; margin-top: 24px;
@@ -272,6 +294,14 @@
 </div>
 
 <section>
+  <h2>Dispositivos de la red</h2>
+  <div class="field">
+    <input id="dev-search" placeholder="Buscar por IP o nombre…">
+  </div>
+  <div id="devices-list"><div class="kv"><span class="k">cargando…</span><span class="v"></span></div></div>
+</section>
+
+<section>
   <h2>Actualizaciones</h2>
   <div class="update-bar">
     <div class="info">
@@ -289,6 +319,7 @@
 
 <section>
   <h2>Dirección IP fija</h2>
+  <div class="kv"><span class="k">Backend de red</span><span class="v" id="net-backend">—</span></div>
   <div class="row">
     <div class="field">
       <label for="iface">Interfaz</label>
@@ -309,6 +340,16 @@
       <input id="dns" placeholder="127.0.0.1" value="127.0.0.1">
     </div>
   </div>
+  <div class="row" id="wifi-fields" hidden>
+    <div class="field">
+      <label for="ssid">Red WiFi (SSID)</label>
+      <input id="ssid" placeholder="opcional: unirse a esta red">
+    </div>
+    <div class="field">
+      <label for="psk">Contraseña WiFi</label>
+      <input id="psk" type="password" placeholder="opcional">
+    </div>
+  </div>
   <button class="primary" id="btn-net">Aplicar dirección fija</button>
   <div class="log" id="net-log"></div>
 </section>
@@ -316,6 +357,16 @@
 <section>
   <h2>Servicios</h2>
   <div id="services"><div class="kv"><span class="k">cargando…</span><span class="v"></span></div></div>
+</section>
+
+<section>
+  <h2>Configuración</h2>
+  <div class="kv"><span class="k">Zona horaria</span><span class="v" id="cfg-tz">—</span></div>
+  <div class="kv"><span class="k">Dominio local</span><span class="v" id="cfg-domain">—</span></div>
+  <div class="kv" style="border:0;">
+    <span class="k">Actualización automática</span>
+    <button id="btn-autoupdate" class="badge">—</button>
+  </div>
 </section>
 
 <footer>NoPasarán · bloqueador de anuncios de red · reproducible</footer>
@@ -442,11 +493,20 @@ function fmt(n) {
   return Number(n).toLocaleString('es');
 }
 
+const BACKEND_LABELS = {
+  networkmanager: 'NetworkManager',
+  netplan: 'Netplan',
+  dhcpcd: 'dhcpcd (no soportado desde el panel todavía)',
+  unknown: 'no detectado',
+};
+
 async function loadNetwork() {
   const n = await api('/api/network');
   if (n.interface) $('iface').value = n.interface;
   if (n.current_ip) $('ip').placeholder = n.current_ip;
   if (n.gateway) $('gw').placeholder = n.gateway;
+  $('net-backend').textContent = BACKEND_LABELS[n.backend] || n.backend || '—';
+  $('wifi-fields').hidden = n.backend !== 'networkmanager';
 }
 
 async function checkVersion() {
@@ -487,6 +547,8 @@ $('btn-net').onclick = async () => {
     gateway: $('gw').value.trim(),
     dns: $('dns').value.split(',').map(s => s.trim()).filter(Boolean),
   };
+  const ssid = $('ssid').value.trim();
+  if (ssid) { body.ssid = ssid; body.psk = $('psk').value; }
   if (!body.interface || !body.ip_cidr || !body.gateway) {
     log.className = 'log show';
     log.textContent = 'Completá interfaz, IP/máscara y puerta de enlace.';
@@ -502,14 +564,120 @@ $('btn-net').onclick = async () => {
   log.textContent = (r.ok ? '✓ Dirección aplicada\n\n' : '✗ Error\n\n') + r.config + '\n' + (r.output || '');
 };
 
+let devicesCache = [];
+
+async function loadDevices() {
+  try {
+    const d = await api('/api/devices');
+    devicesCache = d.devices || [];
+    renderDevices();
+  } catch (e) {
+    $('devices-list').innerHTML = '<div class="kv"><span class="k">no se pudo cargar</span><span class="v"></span></div>';
+  }
+}
+
+function renderDevices() {
+  const q = $('dev-search').value.trim().toLowerCase();
+  const list = $('devices-list');
+  const filtered = devicesCache.filter(d =>
+    !q || d.ip.includes(q) || (d.hostname || '').toLowerCase().includes(q));
+
+  if (!filtered.length) {
+    list.innerHTML = '<div class="kv"><span class="k">sin dispositivos</span><span class="v"></span></div>';
+    return;
+  }
+
+  list.innerHTML = '';
+  for (const d of filtered) {
+    const row = document.createElement('div');
+    row.className = 'device-row';
+    const label = (d.hostname && d.hostname !== 'localhost') ? d.hostname : d.ip;
+    const seen = d.last_seen ? new Date(d.last_seen * 1000).toLocaleString('es') : '—';
+    const statusText = d.paused
+      ? ('en pausa' + (d.remaining_seconds != null ? ' · ' + fmtTime(d.remaining_seconds) : ' · sin límite'))
+      : 'bloqueando anuncios';
+
+    row.innerHTML = `
+      <div class="device-row-info">
+        <div class="device-row-name">${label}</div>
+        <div class="device-row-meta">${d.ip} · visto ${seen}</div>
+      </div>
+      <div class="device-row-status ${d.paused ? 'paused' : 'ok'}">${statusText}</div>
+      <div class="device-row-actions"></div>`;
+
+    const actions = row.querySelector('.device-row-actions');
+    if (d.paused) {
+      const btn = document.createElement('button');
+      btn.textContent = 'Reactivar';
+      btn.onclick = async () => {
+        btn.disabled = true;
+        await api(`/api/devices/${d.ip}/resume`, { method: 'POST' });
+        loadDevices();
+      };
+      actions.appendChild(btn);
+    } else {
+      const sel = document.createElement('select');
+      sel.innerHTML = `
+        <option value="15">15 min</option>
+        <option value="60">1 hora</option>
+        <option value="0">sin límite</option>`;
+      const btn = document.createElement('button');
+      btn.textContent = 'Pausar';
+      btn.onclick = async () => {
+        const min = parseInt(sel.value, 10);
+        const body = min > 0 ? { minutes: min } : {};
+        btn.disabled = true;
+        await api(`/api/devices/${d.ip}/pause`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        loadDevices();
+      };
+      actions.appendChild(sel);
+      actions.appendChild(btn);
+    }
+    list.appendChild(row);
+  }
+}
+
+$('dev-search').addEventListener('input', renderDevices);
+
+function renderAutoUpdate(on) {
+  const btn = $('btn-autoupdate');
+  btn.textContent = on ? 'activada' : 'desactivada';
+  btn.className = 'badge ' + (on ? 'ok' : 'new');
+  btn.dataset.on = on ? '1' : '0';
+}
+
+async function loadConfig() {
+  const c = await api('/api/config');
+  $('cfg-tz').textContent = c.tz || '—';
+  $('cfg-domain').textContent = c.local_domain || '—';
+  renderAutoUpdate(!!c.auto_update);
+}
+
+$('btn-autoupdate').onclick = async () => {
+  const on = $('btn-autoupdate').dataset.on === '1';
+  const r = await api('/api/config', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ auto_update: !on }),
+  });
+  renderAutoUpdate(!!r.auto_update);
+};
+
 loadStatus();
 loadDevice();
 loadNetwork();
+loadDevices();
+loadConfig();
 checkVersion();
 setInterval(loadStatus, 8000);
 // El estado del dispositivo se refresca solo si no hay una cuenta en curso,
 // para no reiniciar visualmente el reloj cada pocos segundos.
 setInterval(() => { if (!countdownTimer) loadDevice(); }, 8000);
+setInterval(loadDevices, 15000);
 </script>
 </body>
 </html>

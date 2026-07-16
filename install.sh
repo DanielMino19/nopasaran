@@ -61,19 +61,34 @@ sed "s#__INSTALL_DIR__#$INSTALL_DIR#g" systemd/nopasaran.service \
 systemctl daemon-reload
 systemctl enable nopasaran.service
 
-# --- Dominio local ------------------------------------------------------------
 LOCAL_DOMAIN="${LOCAL_DOMAIN:-nopasaran.lan}"
 IP=$(ip route get 1.1.1.1 2>/dev/null | awk '{print $7; exit}')
-echo "==> Registrando dominio local ${LOCAL_DOMAIN} -> ${IP}"
-mkdir -p data/pihole/etc-dnsmasq.d data/pihole/custom
-# Pi-hole (dnsmasq) resuelve este nombre hacia la propia mini PC.
-echo "${IP} ${LOCAL_DOMAIN}" > data/pihole/custom/nopasaran-hosts
-cat > data/pihole/etc-dnsmasq.d/99-nopasaran-local.conf <<EOF
-addn-hosts=/etc/pihole/custom/nopasaran-hosts
-EOF
 
 echo "==> Levantando contenedores"
 docker compose up -d --build
+
+# --- Dominio local --------------------------------------------------------
+# Se registra vía la API de Pi-hole (config/dns/hosts), no con un archivo de
+# dnsmasq: hay que esperar a que Pi-hole esté healthy para poder autenticar.
+echo "==> Esperando a que Pi-hole esté listo"
+for _ in $(seq 1 30); do
+  estado=$(docker inspect --format '{{.State.Health.Status}}' pihole 2>/dev/null || true)
+  [ "$estado" = "healthy" ] && break
+  sleep 2
+done
+
+echo "==> Registrando dominio local ${LOCAL_DOMAIN} -> ${IP}"
+PIHOLE_PASSWORD=$(grep -m1 '^PIHOLE_PASSWORD=' .env | cut -d= -f2-)
+sid=$(curl -sk -X POST http://127.0.0.1/api/auth \
+  -H "Content-Type: application/json" \
+  -d "{\"password\":\"${PIHOLE_PASSWORD}\"}" \
+  | grep -o '"sid":"[^"]*"' | cut -d'"' -f4)
+if [ -n "$sid" ]; then
+  registro=$(python3 -c "import urllib.parse,sys; print(urllib.parse.quote(sys.argv[1]))" "${IP} ${LOCAL_DOMAIN}")
+  curl -sk -X PUT "http://127.0.0.1/api/config/dns/hosts/${registro}" -H "sid: ${sid}" >/dev/null
+else
+  echo "    (no se pudo registrar el dominio local todavía; probá desde el panel más tarde)"
+fi
 echo ""
 echo "======================================================"
 echo " NoPasarán está en marcha. ¡No pasarán... los ads!"

@@ -8,6 +8,7 @@ Expone una API web para:
   - Comprobar si hay una versión nueva en el repositorio Git
   - Actualizar con un botón (git pull + docker compose up)
 """
+import ipaddress
 import json
 import os
 import ssl
@@ -44,16 +45,25 @@ class Pihole:
     def __init__(self):
         self.sid = None
 
-    def _req(self, method, path, body=None, auth=True):
+    def _req(self, method, path, body=None, auth=True, _retry=True):
         url = f"{PIHOLE_URL}/api{path}"
         data = json.dumps(body).encode() if body is not None else None
         req = urllib.request.Request(url, data=data, method=method)
         req.add_header("Content-Type", "application/json")
         if auth and self.sid:
             req.add_header("sid", self.sid)
-        with urllib.request.urlopen(req, context=_ssl_ctx, timeout=15) as r:
-            raw = r.read().decode()
-            return json.loads(raw) if raw else {}
+        try:
+            with urllib.request.urlopen(req, context=_ssl_ctx, timeout=15) as r:
+                raw = r.read().decode()
+                return json.loads(raw) if raw else {}
+        except urllib.error.HTTPError as exc:
+            # El SID vive del lado de Pi-hole y expira; si nos rechaza,
+            # reautenticamos una vez antes de darnos por vencidos.
+            if auth and exc.code == 401 and _retry:
+                self.sid = None
+                self.auth()
+                return self._req(method, path, body, auth=auth, _retry=False)
+            raise
 
     def auth(self):
         """Obtiene un SID de sesión con la contraseña del panel."""
@@ -65,6 +75,10 @@ class Pihole:
         self.sid = res.get("session", {}).get("sid")
         if not self.sid:
             raise RuntimeError("no se pudo autenticar contra Pi-hole")
+
+    def stats_summary(self):
+        self.auth()
+        return self._req("GET", "/stats/summary")
 
     def ensure_group(self):
         """Crea el grupo 'sin-filtro' si aún no existe."""
@@ -134,43 +148,80 @@ def run(cmd, cwd=None, timeout=120):
 
 # ---------------------------------------------------------------- estado
 
+PIHOLE_CONTAINER = os.environ.get("PIHOLE_CONTAINER", "pihole")
+PANEL_CONTAINER = os.environ.get("PANEL_CONTAINER", "pihole-panel")
+
+
 @app.get("/api/status")
 def status():
     """Estado general del appliance."""
-    _, containers, _ = run(
-        ["docker", "ps", "--format", "{{.Names}}\t{{.Status}}"]
-    )
+    # docker.sock es del host: docker ps ve TODO lo que corre en la máquina,
+    # no solo lo nuestro. Nos quedamos solo con los contenedores de NoPasarán.
+    _, out, _ = run(["docker", "ps", "--format", "{{.Names}}\t{{.Status}}"])
+    ours = {PIHOLE_CONTAINER, PANEL_CONTAINER}
     running = {}
-    for line in containers.splitlines():
+    for line in out.splitlines():
         if "\t" in line:
             name, state = line.split("\t", 1)
-            running[name] = state
+            if name in ours:
+                running[name] = state
 
-    # Resumen de bloqueo desde la API de Pi-hole (FTL en localhost:80)
+    # Resumen de bloqueo vía API v6 (el viejo "pihole -c -j" no existe en v6).
     stats = {}
-    code, out, _ = run([
-        "docker", "exec", os.environ.get("PIHOLE_CONTAINER", "pihole"),
-        "pihole", "-c", "-j",
-    ])
-    if code == 0 and out:
-        try:
-            stats = json.loads(out)
-        except json.JSONDecodeError:
-            stats = {}
+    try:
+        summary = pihole.stats_summary().get("queries", {})
+        stats = {
+            "dns_queries_today": summary.get("total"),
+            "ads_blocked_today": summary.get("blocked"),
+            "ads_percentage_today": summary.get("percent_blocked"),
+        }
+    except Exception:  # noqa: BLE001
+        stats = {}
 
     return jsonify({
         "containers": running,
-        "pihole_up": "pihole" in running,
+        "pihole_up": PIHOLE_CONTAINER in running,
         "panel_up": True,
         "stats": stats,
     })
 
 
 # ------------------------------------------------------------ red / IP fija
+#
+# El host puede manejar la red con Netplan (Debian) o con NetworkManager
+# (Raspberry Pi OS y otros; también el único camino con soporte WiFi acá).
+# El contenedor corre en network_mode: host, así que estas herramientas
+# reconfiguran la red real de la máquina, no la del contenedor.
+
+def _detect_backend():
+    """Qué gestor de red maneja esta máquina."""
+    code, out, _ = run(
+        ["nmcli", "-t", "-f", "RUNNING", "general", "status"], timeout=5
+    )
+    if code == 0 and out.strip().upper() == "RUNNING":
+        return "networkmanager"
+    if Path("/etc/netplan").is_dir() and any(Path("/etc/netplan").glob("*.y*ml")):
+        return "netplan"
+    if Path("/etc/dhcpcd.conf").exists():
+        return "dhcpcd"
+    return "unknown"
+
+
+def _is_wifi_iface(iface):
+    code, out, _ = run(["nmcli", "-t", "-f", "DEVICE,TYPE", "device"])
+    if code != 0:
+        return False
+    for line in out.splitlines():
+        parts = line.split(":")
+        if len(parts) == 2 and parts[0] == iface:
+            return parts[1] == "wifi"
+    return False
+
 
 @app.get("/api/network")
 def network_get():
     """Devuelve la configuración de red actual."""
+    backend = _detect_backend()
     _, iface, _ = run(
         ["sh", "-c", "ip route | awk '/default/ {print $5; exit}'"]
     )
@@ -182,20 +233,34 @@ def network_get():
         ["sh", "-c", "ip route | awk '/default/ {print $3; exit}'"]
     )
     current = None
-    if Path(NETPLAN_FILE).exists():
+    if backend == "netplan" and Path(NETPLAN_FILE).exists():
         current = Path(NETPLAN_FILE).read_text()
     return jsonify({
+        "backend": backend,
         "interface": iface,
         "current_ip": ip,
         "gateway": gw,
+        "is_wifi": backend == "networkmanager" and _is_wifi_iface(iface),
         "managed_config": current,
     })
 
 
 @app.post("/api/network")
 def network_set():
-    """Escribe una IP fija en Netplan y la aplica."""
+    """Configura IP fija según el backend detectado (y une a WiFi si se pide)."""
     data = request.get_json(force=True)
+    backend = _detect_backend()
+    if backend == "networkmanager":
+        result = _network_set_networkmanager(data)
+    elif backend == "netplan":
+        result = _network_set_netplan(data)
+    else:
+        result = {"ok": False, "backend": backend,
+                   "output": f"Backend de red no soportado: {backend}"}
+    return jsonify(result)
+
+
+def _network_set_netplan(data):
     iface = data["interface"]
     ip_cidr = data["ip_cidr"]        # ej. "192.168.1.10/24"
     gateway = data["gateway"]        # ej. "192.168.1.1"
@@ -221,12 +286,66 @@ def network_set():
     os.chmod(NETPLAN_FILE, 0o600)
 
     code, out, err = run(["netplan", "apply"], timeout=30)
-    return jsonify({
+    return {
         "ok": code == 0,
+        "backend": "netplan",
         "written": NETPLAN_FILE,
         "config": yaml_text,
         "output": out or err,
-    })
+    }
+
+
+def _network_set_networkmanager(data):
+    """IP fija (y join a WiFi opcional) vía nmcli, para hosts NetworkManager.
+
+    Cuerpo esperado: interface, ip_cidr, gateway, dns[], y opcionalmente
+    ssid/psk para unirse primero a una red WiFi (targets solo-WiFi como el
+    Raspberry Pi Zero 2 W).
+    """
+    iface = data["interface"]
+    ip_cidr = data["ip_cidr"]
+    gateway = data["gateway"]
+    dns = " ".join(data.get("dns", ["127.0.0.1"]))
+    ssid = data.get("ssid")
+    psk = data.get("psk", "")
+    logs = []
+
+    if ssid:
+        code, out, err = run(
+            ["nmcli", "device", "wifi", "connect", ssid, "password", psk],
+            timeout=30,
+        )
+        logs.append(out or err)
+        if code != 0:
+            return {"ok": False, "backend": "networkmanager",
+                    "output": "\n".join(logs)}
+
+    _, con_name, _ = run([
+        "sh", "-c",
+        f"nmcli -t -f NAME,DEVICE con show --active | "
+        f"awk -F: '$2==\"{iface}\" {{print $1; exit}}'",
+    ])
+    if not con_name:
+        logs.append(f"No hay conexión activa en la interfaz {iface}")
+        return {"ok": False, "backend": "networkmanager",
+                "output": "\n".join(logs)}
+
+    code, out, err = run([
+        "nmcli", "con", "mod", con_name,
+        "ipv4.addresses", ip_cidr,
+        "ipv4.gateway", gateway,
+        "ipv4.dns", dns,
+        "ipv4.method", "manual",
+    ])
+    logs.append(out or err)
+    if code != 0:
+        return {"ok": False, "backend": "networkmanager",
+                "output": "\n".join(logs)}
+
+    code, out, err = run(["nmcli", "con", "up", con_name], timeout=30)
+    logs.append(out or err)
+    return {"ok": code == 0, "backend": "networkmanager",
+            "output": "\n".join(logs)}
 
 
 def _to_yaml(obj, indent=0):
@@ -338,6 +457,37 @@ def _resume_client(ip):
     _reload_lists()
 
 
+def _do_pause(ip, minutes):
+    """Pausa un dispositivo (por IP) y persiste el vencimiento si tiene uno."""
+    if minutes:
+        expires = time.time() + int(minutes) * 60
+        _pause_client(ip, f"pausa {minutes}min NoPasaran {ip}")
+        with _pauses_lock:
+            pauses = _load_pauses()
+            pauses[ip] = expires
+            _save_pauses(pauses)
+        return {"ok": True, "ip": ip, "paused": True,
+                "expires_at": expires, "remaining_seconds": int(minutes) * 60}
+    # Pausa indefinida: sin vencimiento.
+    _pause_client(ip, f"pausa NoPasaran {ip}")
+    with _pauses_lock:
+        pauses = _load_pauses()
+        pauses.pop(ip, None)
+        _save_pauses(pauses)
+    return {"ok": True, "ip": ip, "paused": True,
+            "expires_at": None, "remaining_seconds": None}
+
+
+def _do_resume(ip):
+    """Reactiva el filtro para un dispositivo (por IP)."""
+    _resume_client(ip)
+    with _pauses_lock:
+        pauses = _load_pauses()
+        pauses.pop(ip, None)
+        _save_pauses(pauses)
+    return {"ok": True, "ip": ip, "paused": False}
+
+
 @app.get("/api/device")
 def device_status():
     """Dice si el filtro está activo o en pausa para ESTE dispositivo."""
@@ -368,26 +518,8 @@ def device_pause():
     """
     ip = _client_ip()
     data = request.get_json(silent=True) or {}
-    minutes = data.get("minutes")
     try:
-        if minutes:
-            expires = time.time() + int(minutes) * 60
-            _pause_client(ip, f"pausa {minutes}min NoPasaran {ip}")
-            with _pauses_lock:
-                pauses = _load_pauses()
-                pauses[ip] = expires
-                _save_pauses(pauses)
-            return jsonify({"ok": True, "ip": ip, "paused": True,
-                            "expires_at": expires,
-                            "remaining_seconds": int(minutes) * 60})
-        # Pausa indefinida: sin vencimiento.
-        _pause_client(ip, f"pausa NoPasaran {ip}")
-        with _pauses_lock:
-            pauses = _load_pauses()
-            pauses.pop(ip, None)
-            _save_pauses(pauses)
-        return jsonify({"ok": True, "ip": ip, "paused": True,
-                        "expires_at": None, "remaining_seconds": None})
+        return jsonify(_do_pause(ip, data.get("minutes")))
     except Exception as exc:  # noqa: BLE001
         return jsonify({"ok": False, "ip": ip, "error": str(exc)})
 
@@ -397,12 +529,79 @@ def device_resume():
     """Reactiva el filtro para este dispositivo (vuelve al grupo Default)."""
     ip = _client_ip()
     try:
-        _resume_client(ip)
+        return jsonify(_do_resume(ip))
+    except Exception as exc:  # noqa: BLE001
+        return jsonify({"ok": False, "ip": ip, "error": str(exc)})
+
+
+# ------------------------------------------------- dispositivos de la red
+
+def _valid_ip(value):
+    try:
+        ipaddress.ip_address(value)
+        return True
+    except ValueError:
+        return False
+
+
+@app.get("/api/devices")
+def devices_list():
+    """Todos los dispositivos vistos en la red, con su estado de filtro."""
+    try:
+        pihole.auth()
+        net = pihole._req("GET", "/network/devices").get("devices", [])
+        managed = pihole._req("GET", "/clients").get("clients", [])
+        managed_groups = {c["client"]: c.get("groups", []) for c in managed}
+        unfiltered = pihole.group_id(UNFILTERED_GROUP)
         with _pauses_lock:
             pauses = _load_pauses()
-            pauses.pop(ip, None)
-            _save_pauses(pauses)
-        return jsonify({"ok": True, "ip": ip, "paused": False})
+
+        by_ip = {}
+        for dev in net:
+            for entry in dev.get("ips", []):
+                ip = entry.get("ip")
+                if not ip or not _valid_ip(ip):
+                    continue
+                groups = managed_groups.get(ip, [0])
+                paused = unfiltered is not None and groups == [unfiltered]
+                expires = pauses.get(ip)
+                remaining = (max(0, int(expires - time.time()))
+                             if paused and expires else None)
+                by_ip[ip] = {
+                    "ip": ip,
+                    "hostname": entry.get("name") or None,
+                    "last_seen": entry.get("lastSeen"),
+                    "paused": paused,
+                    "expires_at": expires,
+                    "remaining_seconds": remaining,
+                }
+
+        result = sorted(by_ip.values(),
+                         key=lambda d: d["last_seen"] or 0, reverse=True)
+        return jsonify({"ok": True, "devices": result})
+    except Exception as exc:  # noqa: BLE001
+        return jsonify({"ok": False, "devices": [], "error": str(exc)})
+
+
+@app.post("/api/devices/<ip>/pause")
+def devices_pause(ip):
+    """Pausa el filtro para cualquier dispositivo de la red, por IP."""
+    if not _valid_ip(ip):
+        return jsonify({"ok": False, "ip": ip, "error": "IP inválida"}), 400
+    data = request.get_json(silent=True) or {}
+    try:
+        return jsonify(_do_pause(ip, data.get("minutes")))
+    except Exception as exc:  # noqa: BLE001
+        return jsonify({"ok": False, "ip": ip, "error": str(exc)})
+
+
+@app.post("/api/devices/<ip>/resume")
+def devices_resume(ip):
+    """Reactiva el filtro para cualquier dispositivo de la red, por IP."""
+    if not _valid_ip(ip):
+        return jsonify({"ok": False, "ip": ip, "error": "IP inválida"}), 400
+    try:
+        return jsonify(_do_resume(ip))
     except Exception as exc:  # noqa: BLE001
         return jsonify({"ok": False, "ip": ip, "error": str(exc)})
 
@@ -412,8 +611,7 @@ def _reload_lists():
     try:
         pihole._req("POST", "/action/gravity")
     except Exception:  # noqa: BLE001
-        run(["docker", "exec", os.environ.get("PIHOLE_CONTAINER", "pihole"),
-             "pihole", "reloadlists"])
+        run(["docker", "exec", PIHOLE_CONTAINER, "pihole", "reloadlists"])
 
 
 def _expiry_watcher():
@@ -442,6 +640,78 @@ def _expiry_watcher():
 
 # Arranca el vigilante al importar el módulo (una vez).
 threading.Thread(target=_expiry_watcher, daemon=True).start()
+
+
+# --------------------------------------------------------------- config
+
+_config_file = Path(os.environ.get("REPO_DIR", "/repo")) / "data" / "config.json"
+_config_lock = threading.Lock()
+_DEFAULT_CONFIG = {"auto_update": True}
+AUTO_UPDATE_INTERVAL = int(os.environ.get("AUTO_UPDATE_INTERVAL_MIN", "60")) * 60
+
+
+def _load_config():
+    try:
+        return {**_DEFAULT_CONFIG, **json.loads(_config_file.read_text())}
+    except Exception:  # noqa: BLE001
+        return dict(_DEFAULT_CONFIG)
+
+
+def _save_config(cfg):
+    try:
+        _config_file.parent.mkdir(parents=True, exist_ok=True)
+        _config_file.write_text(json.dumps(cfg))
+    except Exception:  # noqa: BLE001
+        pass
+
+
+@app.get("/api/config")
+def config_get():
+    with _config_lock:
+        cfg = _load_config()
+    return jsonify({
+        "ok": True,
+        "auto_update": cfg.get("auto_update", True),
+        "tz": os.environ.get("TZ", ""),
+        "local_domain": os.environ.get("LOCAL_DOMAIN", "nopasaran.lan"),
+    })
+
+
+@app.post("/api/config")
+def config_set():
+    data = request.get_json(silent=True) or {}
+    with _config_lock:
+        cfg = _load_config()
+        if "auto_update" in data:
+            cfg["auto_update"] = bool(data["auto_update"])
+        _save_config(cfg)
+    return jsonify({"ok": True, "auto_update": cfg.get("auto_update", True)})
+
+
+def _auto_update_watcher():
+    """Hilo de fondo: revisa cada tanto si hay una versión nueva.
+
+    Si la auto-actualización está activa, se aplica sola (git pull +
+    docker compose up). Si está desactivada, no toca nada: el panel igual
+    va a mostrar el aviso de "versión nueva" para que el usuario decida.
+    """
+    while True:
+        time.sleep(AUTO_UPDATE_INTERVAL)
+        with _config_lock:
+            enabled = _load_config().get("auto_update", True)
+        if not enabled:
+            continue
+        run(["git", "fetch", "--quiet"], cwd=REPO_DIR)
+        _, local, _ = run(["git", "rev-parse", "HEAD"], cwd=REPO_DIR)
+        _, remote, _ = run(["git", "rev-parse", "@{u}"], cwd=REPO_DIR)
+        if local and remote and local != remote:
+            code, _, _ = run(["git", "pull", "--ff-only"], cwd=REPO_DIR)
+            if code == 0:
+                run(["docker", "compose", "up", "-d", "--build"],
+                    cwd=REPO_DIR, timeout=600)
+
+
+threading.Thread(target=_auto_update_watcher, daemon=True).start()
 
 
 # ------------------------------------------------------------------- estático

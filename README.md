@@ -1,18 +1,29 @@
 # NoPasarán · bloqueador de anuncios de red
 
 Bloqueador de anuncios a nivel de red (DNS) empaquetado para que sea
-**plug and play** sobre una mini PC con Debian. Incluye:
+**plug and play** sobre hardware barato (mini PC, Raspberry Pi Zero 2 W,
+Orange Pi, TV box reflasheada — ver `HARDWARE.md`). Incluye:
 
 - **Pi-hole** en Docker, filtrando DNS para toda la red.
 - **Panel de control propio** (aparte del admin de Pi-hole) para:
   - ver el estado y las estadísticas de bloqueo,
+  - **listar los dispositivos de la red** (con buscador) y ver/pausar el
+    filtro de cualquiera de ellos, no solo el propio,
   - **pausar el filtro solo para tu dispositivo** y reactivarlo cuando quieras
     (el resto de la red sigue protegida),
-  - configurar una **IP fija** vía Netplan desde el navegador,
+  - configurar una **IP fija** (y unirse a una red **WiFi**) desde el
+    navegador — funciona tanto en hosts con Netplan (Debian) como con
+    NetworkManager (Raspberry Pi OS y similares),
   - **comprobar si hay una versión nueva** en este repositorio de Git,
-  - **actualizar con un botón** (`git pull` + recompilar contenedores).
+  - **actualizar con un botón**, o dejar la **actualización automática**
+    prendida/apagada desde la sección de Configuración,
+  - ver zona horaria, dominio local y estado general desde Configuración.
 - **Dominio local** `nopasaran.lan`: entrás por nombre, no por `IP:puerto`.
 - **Arranque automático** con systemd.
+
+Ver también: [`PRIVACIDAD.md`](PRIVACIDAD.md) (qué datos toca y qué sale de tu
+red), [`SEGURIDAD.md`](SEGURIDAD.md) (modelo de confianza y qué no exponer a
+internet), [`HARDWARE.md`](HARDWARE.md) (targets soportados y costos).
 
 ## Pausa por dispositivo — cómo funciona
 
@@ -31,21 +42,25 @@ cortar antes con **Reactivar ahora**.
 
 ## Requisitos
 
-- Una mini PC (o cualquier x86_64 / ARM64) con **Debian 12** recién instalado.
+- x86_64 o ARM64/ARMv7 con **Debian 12** o **Raspberry Pi OS** recién
+  instalado (cualquier distro basada en `apt` sirve). Ver `HARDWARE.md` para
+  los targets evaluados, del más barato al más caro.
 - Acceso a internet y a la red local.
-- 1 GB de RAM basta de sobra.
+- 512MB de RAM alcanzan (1GB da más margen). Ver `docker-compose.sim.yml`
+  para los límites usados al simular hardware acotado.
 
 > ⚠️ **Esto no corre en un Arduino.** Un Arduino es un microcontrolador sin
-> sistema operativo; no puede ejecutar un servidor DNS. Una mini PC sí.
+> sistema operativo; no puede ejecutar un servidor DNS. El hardware de
+> `HARDWARE.md` sí puede.
 
 ## Instalación
 
-En la mini PC, con Debian ya instalado:
+En el equipo, con Debian/Raspberry Pi OS ya instalado:
 
 ```bash
-git clone https://github.com/TU_USUARIO/pihole-appliance.git
-cd pihole-appliance
-sudo REPO_URL=https://github.com/TU_USUARIO/pihole-appliance.git ./install.sh
+git clone https://github.com/TU_USUARIO/nopasaran.git
+cd nopasaran
+sudo REPO_URL=https://github.com/TU_USUARIO/nopasaran.git ./install.sh
 ```
 
 El instalador pone Docker, clona el repo en `/opt/nopasaran`,
@@ -84,10 +99,15 @@ cd /opt/nopasaran && git pull && docker compose up -d --build
 ## Estructura
 
 ```
-pihole-appliance/
+nopasaran/
 ├── docker-compose.yml      # Pi-hole + panel
+├── docker-compose.sim.yml  # override: acota recursos para simular hardware barato
 ├── install.sh              # instalador desde cero
 ├── .env.example            # config (copiar a .env)
+├── PRIVACIDAD.md
+├── SEGURIDAD.md
+├── HARDWARE.md
+├── MONETIZACION.md
 ├── systemd/nopasaran.service
 └── web/                    # panel de control (Flask + estático)
     ├── app.py
@@ -99,6 +119,7 @@ pihole-appliance/
 ## Notas de seguridad
 
 - Cambiá `PIHOLE_PASSWORD` en `.env` antes de exponer nada.
-- El panel monta `docker.sock`, `/etc/netplan` y usa `NET_ADMIN` porque
-  necesita orquestar contenedores y reconfigurar la red. Mantenelo dentro
-  de tu LAN; no lo expongas a internet.
+- El panel monta `docker.sock`, `/etc/netplan`, `/var/run/dbus` (para
+  NetworkManager) y usa `NET_ADMIN` porque necesita orquestar contenedores y
+  reconfigurar la red. Mantenelo dentro de tu LAN; no lo expongas a internet.
+  Detalle completo en [`SEGURIDAD.md`](SEGURIDAD.md).

@@ -1,166 +1,194 @@
 # HANDOFF · NoPasarán
 
-Contexto completo para continuar el proyecto en Claude Code. Este documento lo
-escribió una sesión previa de Claude (chat) que construyó el proyecto desde
-cero. Todo el código ya está en este repo; lo de acá es el mapa mental.
+Contexto completo para continuar el proyecto en Claude Code. Este documento
+lo mantiene cada sesión que trabaja en el repo; es el mapa mental, no el
+código (para eso está el código).
 
 ---
 
 ## Qué es
 
-**NoPasarán** ("no pasarán... los ads") es un appliance de bloqueo de anuncios
-a nivel de red (DNS), pensado para correr en una **mini PC con Debian 12** en la
-red de casa. Envuelve **Pi-hole** y le agrega un panel de control propio.
+**NoPasarán** ("no pasarán... los ads") es un appliance de bloqueo de
+anuncios a nivel de red (DNS), pensado para correr en hardware barato de la
+red de casa: mini PC con Debian, Raspberry Pi Zero 2 W, Orange Pi Zero 3, o
+una TV box vieja reflasheada (ver `HARDWARE.md`). Envuelve **Pi-hole** y le
+agrega un panel de control propio.
 
-El nombre es un juego entre la consigna histórica "no pasarán" y el hecho de que
-los anuncios no pasan el filtro DNS. Dominio local: `nopasaran.lan`.
+El nombre es un juego entre la consigna histórica "no pasarán" y el hecho de
+que los anuncios no pasan el filtro DNS. Dominio local: `nopasaran.lan`.
 
-> Nota: NO corre en Arduino (fue la idea inicial del usuario). Un Arduino es un
-> microcontrolador sin SO; no puede correr un servidor DNS. Por eso el destino
-> es una mini PC. Este punto ya está zanjado, no reabrirlo.
+> Nota: NO corre en Arduino. Un Arduino es un microcontrolador sin SO; no
+> puede correr un servidor DNS. Punto zanjado, no reabrir.
 
-## Objetivos que pidió el usuario (todos implementados)
+## Objetivos del usuario (estado actual)
 
-1. Pi-hole en la mini PC, bloqueando ads para toda la red. ✅
-2. Reproducible, en un repo de Git, **plug and play**. ✅
+1. Pi-hole en hardware barato, bloqueando ads para toda la red. ✅ probado
+   contra Pi-hole v6 real (no un stub).
+2. Reproducible, en un repo de Git, **plug and play**, dockerizado e
+   independiente del SO. ✅ (repo real en GitHub: ver sección "Estado del
+   repo" más abajo, puede seguir pendiente según la sesión).
 3. Panel web propio con salida web para configurar. ✅
-4. Configurar **IP fija** desde la web. ✅
-5. **Chequeo de versiones** contra el repo Git + **botón de actualizar**. ✅
-6. **Pausar el adblock solo para el dispositivo** que abre la web, y
-   reactivarlo cuando quiera. ✅
-7. **Pausa temporal** (5/15/60 min) que **se reactiva sola**. ✅
-8. Nombre para la solución + **dominio local** para no usar `IP:puerto`. ✅
+4. Configurar **IP fija** (y **unirse a WiFi**) desde la web, en hosts con
+   Netplan o NetworkManager. ✅ código y validado (NetworkManager probado
+   de punta a punta contra una interfaz `dummy` descartable; WiFi real
+   pendiente de hardware con WiFi).
+5. **Chequeo de versiones** contra el repo Git + **botón de actualizar** +
+   **auto-actualización activable/desactivable**. ✅
+6. **Pausar el adblock por dispositivo**, para el propio o para **cualquier
+   dispositivo de la red** desde una lista con buscador. ✅
+7. **Pausa temporal** (5/15/60 min) que se reactiva sola. ✅ validado con un
+   vencimiento real contra Pi-hole v6 (el watcher reactivó solo).
+8. Dominio local para no usar `IP:puerto`. ✅ vía API de Pi-hole
+   (`/api/config/dns/hosts`), no con archivo `addn-hosts`.
+9. Privacidad y seguridad documentadas y honestas. ✅ `PRIVACIDAD.md` /
+   `SEGURIDAD.md`.
+10. Roadmap de monetización (sin implementar). ✅ `MONETIZACION.md`.
 
 ## Arquitectura
 
 Dos contenedores Docker, ambos en `network_mode: host` (necesario para que
-Pi-hole sirva DNS a la LAN y para que el panel lea la IP real de cada cliente):
+Pi-hole sirva DNS a la LAN, para que el panel lea la IP real de cada
+cliente, y para que `nmcli`/`netplan` reconfiguren la red real del host):
 
 - **pihole** — imagen oficial `pihole/pihole:latest` (Pi-hole v6).
 - **panel** — Flask propio (`web/`), sirve el panel en el puerto **8088**.
 
-El panel habla con Pi-hole por su **API REST v6** (auth por SID con la
-contraseña, endpoints `/api/auth`, `/api/groups`, `/api/clients/{ip}`,
-`/api/action/gravity`, `/api/config/...`).
+El panel habla con Pi-hole por su **API REST v6** (auth por SID, endpoints
+`/api/auth`, `/api/groups`, `/api/clients/{ip}`, `/api/network/devices`,
+`/api/stats/summary`, `/api/config/dns/hosts`, `/api/action/gravity`).
 
-## Estructura del repo
+### Imagen del panel (`web/Dockerfile`)
 
-```
-.
-├── docker-compose.yml       # orquesta pihole + panel
-├── install.sh               # instalador desde Debian limpio (idempotente)
-├── .env.example             # copiar a .env; PIHOLE_PASSWORD, TZ, PANEL_PORT, LOCAL_DOMAIN
-├── .gitignore               # ignora .env, data/, __pycache__, data/pauses.json
-├── README.md                # doc de usuario
-├── HANDOFF.md               # este archivo
-├── systemd/nopasaran.service # arranque automático (usa __INSTALL_DIR__ como placeholder)
-└── web/
-    ├── app.py               # backend Flask (~455 líneas)
-    ├── Dockerfile           # python:3.12-slim + git + iproute2 + docker.io
-    ├── requirements.txt     # Flask==3.0.3
-    └── static/index.html    # panel completo (HTML+CSS+JS en un archivo, ~515 líneas)
-```
+Instala, **desde el repo oficial de Docker** (no el `docker.io` de Debian,
+que en trixie no trae el CLI y de paso arrastraría un dockerd redundante):
+`docker-ce-cli` + `docker-compose-plugin` (para `docker ps` y las
+actualizaciones), y `netplan.io` + `network-manager` (para IP fija/WiFi en
+ambos backends). Esto era un bug real: la imagen original nunca tuvo
+`docker`, `netplan` ni `nmcli` instalados, así que "ver contenedores" e "IP
+fija" no podían haber funcionado nunca, ni siquiera con Pi-hole real.
 
-Estado de runtime (NO en git): `data/` guarda la config de Pi-hole y
-`data/pauses.json` (pausas temporales activas).
+## Cómo funciona cada pieza (`web/app.py`)
 
-## Cómo funciona cada pieza (backend, `web/app.py`)
+- **Clase `Pihole`** — cliente mínimo de la API v6. `auth()` obtiene el SID
+  y re-autentica solo si el server devuelve 401 (el SID expira). `stats_summary()`
+  usa `/api/stats/summary` (el viejo `pihole -c -j` no existe en v6).
+  `ensure_group()`/`group_id()`/`set_client_group()`/`client_groups()` para
+  el grupo `sin-filtro`. `add_local_a()` para el dominio local.
 
-- **Clase `Pihole`** — cliente mínimo de la API v6. `auth()` obtiene el SID;
-  `ensure_group()` crea el grupo `sin-filtro` (sin listas asignadas);
-  `set_client_group(ip, [ids])` asigna un cliente a grupos; `client_groups(ip)`
-  consulta. Usa `urllib` con contexto SSL sin verificar (Pi-hole usa cert
-  autofirmado en HTTPS; acá se apunta a http://127.0.0.1 por host networking).
+- **Estado (`/api/status`)** — `docker ps` filtrado a **solo** los
+  contenedores de NoPasarán (antes mostraba TODO lo que corre en el host,
+  incluido cualquier otro proyecto del usuario — filtrado por
+  `PIHOLE_CONTAINER`/`PANEL_CONTAINER`), más stats reales de Pi-hole v6.
 
-- **Estado (`/api/status`)** — lista contenedores (`docker ps`) y stats de
-  Pi-hole.
+- **Pausa por dispositivo propio** (`/api/device*`) y **por cualquier
+  dispositivo** (`/api/devices`, `/api/devices/<ip>/pause|resume`) comparten
+  la misma lógica (`_do_pause`/`_do_resume`). `/api/devices` cruza
+  `/api/network/devices` (dispositivos vistos en la red) con `/api/clients`
+  (para saber quién está en el grupo `sin-filtro`) sin hacer N+1 llamados.
+  **`_expiry_watcher()`** sigue siendo la red de seguridad que reactiva
+  pausas vencidas cada 15s, ahora validada contra Pi-hole real (no un stub).
 
-- **Pausa por dispositivo** — la IP del cliente sale de `_client_ip()`
-  (X-Forwarded-For o remote_addr).
-  - `POST /api/device/pause` con `{"minutes": N}` → mete la IP en `sin-filtro`
-    y guarda vencimiento en `data/pauses.json`. Sin `minutes` = pausa indefinida.
-  - `POST /api/device/resume` → devuelve la IP al grupo 0 (Default, con listas).
-  - `GET /api/device` → dice si está en pausa y cuántos segundos quedan.
-  - **`_expiry_watcher()`** — hilo daemon que cada 15s revisa `pauses.json` y
-    reactiva las pausas vencidas. Es la red de seguridad: reactiva aunque el
-    navegador esté cerrado o la mini PC se haya reiniciado. **Clave: no mover
-    esta lógica al frontend.**
+- **Config (`/api/config`)** — `data/config.json` con el flag `auto_update`.
+  **`_auto_update_watcher()`** revisa cada `AUTO_UPDATE_INTERVAL_MIN` (default
+  60min) si hay una versión nueva; si `auto_update` está prendido, actualiza
+  sola (mismo camino que el botón manual); si está apagado, no hace nada (el
+  panel igual va a mostrar "versión nueva" vía `/api/version`, que no
+  depende de este flag).
 
-- **IP fija (`/api/network`)** — genera un YAML de Netplan
-  (`/etc/netplan/99-nopasaran.yaml`) y corre `netplan apply`. El serializador
-  YAML es casero (`_to_yaml`) para no depender de PyYAML.
+- **Red (`/api/network`)** — detecta el backend real del host
+  (`_detect_backend()`: NetworkManager vía `nmcli general status`, si no
+  Netplan si hay `/etc/netplan/*.yaml`, si no dhcpcd detectado-pero-no-
+  soportado-desde-el-panel). Dos caminos de escritura:
+  `_network_set_netplan()` (el original, ahora con el binario instalado de
+  verdad) y `_network_set_networkmanager()` (nuevo: `nmcli con mod` +
+  `nmcli con up`, con join opcional a WiFi vía `nmcli device wifi connect`
+  si el body trae `ssid`/`psk`). Requiere el mount `/var/run/dbus` en
+  `docker-compose.yml` para que `nmcli` del contenedor hable con el
+  NetworkManager del host.
 
-- **Actualizaciones** — `GET /api/version` hace `git fetch` y compara HEAD local
-  vs remoto (cuenta commits pendientes + muestra los últimos). `POST /api/update`
-  hace `git pull --ff-only` + `docker compose up -d --build`.
+- **Actualizaciones** — sin cambios de fondo: `git fetch`/`pull --ff-only` +
+  `docker compose up -d --build`. Ahora además corre en el hilo de
+  auto-actualización, no solo por botón.
 
-- **Dominio local** — lo resuelve Pi-hole (dnsmasq). El instalador escribe
-  `data/pihole/custom/nopasaran-hosts` con `IP nopasaran.lan` y un
-  `99-nopasaran-local.conf` con `addn-hosts=...`. Solo resuelve DESPUÉS de que
-  el router use la mini PC como DNS.
+- **Dominio local** — vía API (`pihole.add_local_a`, o directo en
+  `install.sh` con curl), **no** con el archivo `addn-hosts` que usaba la
+  versión anterior (se probó y funciona; el archivo quedó descartado).
 
 ## Frontend (`web/static/index.html`)
 
-Un solo archivo. Estética "panel de instrumentos de red": fondo azul-noche,
-tipografía monoespaciada (JetBrains Mono) para datos, verde fósforo para estado
-OK, naranja para pausa/alerta. Secciones: lifeline con pulso animado + métricas,
-tarjeta de pausa por dispositivo (chips 5/15/60/sin límite + cuenta regresiva +
-botón reactivar), actualizaciones, IP fija, servicios. Sin frameworks, JS
-vanilla con `fetch`. No usa localStorage (el estado de pausa vive en el backend).
+Se mantiene la estética original (azul-noche, JetBrains Mono, verde
+señal/naranja pausa). Secciones nuevas: **"Dispositivos de la red"** (buscador
++ lista con pausar/reactivar por fila), **"Configuración"** (TZ, dominio
+local, toggle de auto-actualización). La sección "Dirección IP fija" ahora
+muestra el backend detectado y, si es NetworkManager, campos opcionales de
+SSID/contraseña WiFi.
 
-## Estado de pruebas
+## Estado de pruebas (esta sesión)
 
-Probado fuera de la mini PC (sin Docker/Pi-hole real):
-- Backend arranca, todos los endpoints responden y degradan con error claro
-  cuando Pi-hole no está.
-- Flujo de pausa temporal validado contra un **stub** que finge la API de
-  Pi-hole v6: pausa 5min → remaining baja → reactivar manual → activo.
-- Reactivación automática validada forzando un vencimiento: el watcher reactivó
-  solo. ✅
-- Ambos estados visuales de la tarjeta revisados por screenshot.
+Probado en esta PC (Docker real, **Pi-hole v6 real**, no un stub, con
+límites de recursos simulando hardware barato vía `docker-compose.sim.yml`):
 
-**NO probado (requiere hardware):** la conversación real con la API de Pi-hole
-v6. La forma de las llamadas se basó en la documentación oficial, pero algún
-nombre de campo podría necesitar ajuste. Ver "primeras tareas" abajo.
+- DNS bloqueando (`doubleclick.net` → `0.0.0.0`) y resolviendo normal
+  (`example.com`). ✅
+- Ciclo completo de pausa/reactivación contra Pi-hole real, incluida la
+  reactivación automática del watcher al vencer un plazo real. ✅
+- Grupo `sin-filtro` se crea sin adlists asignadas. ✅
+- `PUT /api/clients/{ip}` actualiza el cliente sin duplicarlo. ✅ (la duda
+  del handoff anterior sobre este payload quedó resuelta: funciona tal cual
+  estaba, sin necesitar el campo `client` extra que manda el web UI oficial).
+- Dominio local vía `/api/config/dns/hosts` resuelve correctamente. ✅
+- `/api/devices`, `/api/config`, pausa/resume por IP arbitraria. ✅
+- Backend NetworkManager: `/api/network` detectó correctamente el backend
+  real de esta máquina de desarrollo, y `POST /api/network` aplicó una IP
+  fija de verdad, verificado con `ip addr show` — probado de forma segura
+  contra una interfaz `dummy` descartable, sin tocar la red real de la PC.
 
-## Primeras tareas sugeridas en Claude Code
+**NO probado (requiere hardware específico):**
+- Backend Netplan real con `netplan apply` (esta PC de desarrollo usa
+  NetworkManager, no Netplan; el binario ya está instalado y la lógica no
+  cambió de la versión anterior, pero no se ejecutó `apply` de verdad).
+- Unirse a una red **WiFi** (`nmcli device wifi connect`): esta PC no tiene
+  hardware WiFi. Es la tarea pendiente más importante para el Pi Zero 2 W.
+- El frontend nuevo no se probó en un navegador real (no hay uno headless en
+  esta máquina); sí se verificó que el HTML/JS es válido y que cada
+  `id`/endpoint que usa el JS existe y devuelve el shape esperado (probado
+  con curl contra el backend real).
 
-1. **Poner el repo real en GitHub** y reemplazar los placeholders
-   `TU_USUARIO/nopasaran.git` en `install.sh` y `README.md`. El botón de
-   actualizar depende de que el remoto exista.
-2. **Probar contra un Pi-hole v6 real** (levantá `docker compose up` en la mini
-   PC o en cualquier host con Docker) y verificá el ciclo pausar/reactivar.
-   Confirmá los campos de `PUT /api/clients/{ip}` (la doc marca `groups` y
-   `comment`, pero el web UI manda también `client`; ver issue pi-hole/FTL sobre
-   esto). Si crea un cliente nuevo en vez de actualizar, ajustar el payload.
-3. **Verificar el registro A del dominio local** en la práctica; si `addn-hosts`
-   no toma, alternativa: usar la API `/api/config/dns/hosts`.
-4. Confirmar que el grupo `sin-filtro` efectivamente queda sin adlists (grupo
-   recién creado no tiene listas por defecto, que es lo que queremos).
+## Estado del repo / Fase 0
 
-## Feature propuesta y no empezada
-
-Listar **todos** los dispositivos de la red en el panel y poder
-pausar/reactivar cualquiera desde un solo lugar (hoy solo se controla el
-dispositivo que abre la web). El usuario aún no confirmó si la quiere.
+Si esta sección sigue diciendo "pendiente", significa que la sesión que
+escribió este handoff no pudo crear el repo en GitHub porque `gh` no estaba
+autenticado como el usuario dueño de la cuenta destino. Revisar con
+`gh auth status` y, si hace falta, pedirle al usuario que corra
+`gh auth login` en su propia terminal (no funciona vía el prefijo `!` de
+Claude Code: ese canal tampoco tiene TTY para la contraseña/browser flow).
+Una vez creado el repo, falta reemplazar `TU_USUARIO` en `install.sh` y
+`README.md` por la URL real.
 
 ## Convenciones a respetar
 
-- Comentarios y textos de UI en **español** (el usuario escribe en español, es
-  de Argentina; TZ por defecto America/Argentina/Buenos_Aires).
+- Comentarios y textos de UI en **español** (Argentina; TZ default
+  `America/Argentina/Buenos_Aires`).
 - Sin dependencias pesadas en el backend (solo Flask; el resto stdlib).
-- El panel monta `docker.sock`, `/etc/netplan` y usa `NET_ADMIN`: mantenerlo
-  dentro de la LAN, nunca exponerlo a internet. No hay auth en el panel todavía
-  (posible mejora, el usuario no la pidió).
-- `install.sh` debe seguir siendo idempotente (re-ejecutable sin romper nada).
+- Preferir el **cliente oficial de Docker** (`docker-ce-cli` del repo de
+  Docker) antes que paquetes de Debian que puedan arrastrar un daemon
+  redundante — ya pasó una vez con `docker.io`, cuidado con repetirlo.
+- El panel monta `docker.sock`, `/etc/netplan`, `/var/run/dbus` y usa
+  `NET_ADMIN`: mantenerlo dentro de la LAN, nunca exponerlo a internet
+  (ver `SEGURIDAD.md`). Sin auth en el panel, es una decisión consciente,
+  no un olvido.
+- `install.sh` debe seguir siendo idempotente.
+- Antes de asumir que un endpoint de la API de Pi-hole v6 funciona como dice
+  la doc, probarlo con curl contra un Pi-hole real levantado en Docker: esta
+  sesión encontró varias diferencias reales entre lo documentado/asumido y
+  el comportamiento real (stats, dominio local).
 
 ## Suggested skills
 
-- **frontend-design** — si se toca el panel (`web/static/index.html`),
-  mantener la dirección estética descrita arriba.
+- **frontend-design** — si se toca el panel (`web/static/index.html`).
 - No hay skills específicas de Docker/Flask; es código estándar.
 
 ## Secretos
 
-`.env` (no versionado) contiene `PIHOLE_PASSWORD`. En `.env.example` está como
-`changeme`. No hay API keys ni otros secretos en el repo.
+`.env` (no versionado) contiene `PIHOLE_PASSWORD`. En `.env.example` está
+como `changeme`. No hay API keys ni otros secretos en el repo.

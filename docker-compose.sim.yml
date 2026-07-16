@@ -1,0 +1,12 @@
+services:
+  # Override de simulación: acota recursos para probar en esta PC como si
+  # corriera en hardware barato (Raspberry Pi Zero 2 W: 512MB RAM, 1 vCPU).
+  # Uso:
+  #   docker compose -f docker-compose.yml -f docker-compose.sim.yml up -d --build
+  pihole:
+    mem_limit: "384m"
+    cpus: "0.6"
+
+  panel:
+    mem_limit: "128m"
+    cpus: "0.4"

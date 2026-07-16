@@ -31,8 +31,11 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./:/repo
-      # Netplan para configurar IP fija desde el panel:
+      # Netplan para configurar IP fija desde el panel (hosts Debian):
       - /etc/netplan:/etc/netplan
+      # D-Bus del host: para que nmcli hable con NetworkManager del host
+      # (hosts Raspberry Pi OS / con NetworkManager, incluye WiFi):
+      - /var/run/dbus:/var/run/dbus
     cap_add:
       - NET_ADMIN
     restart: unless-stopped
