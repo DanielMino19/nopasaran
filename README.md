@@ -58,9 +58,9 @@ cortar antes con **Reactivar ahora**.
 En el equipo, con Debian/Raspberry Pi OS ya instalado:
 
 ```bash
-git clone https://github.com/TU_USUARIO/nopasaran.git
+git clone https://github.com/DanielMino19/nopasaran.git
 cd nopasaran
-sudo REPO_URL=https://github.com/TU_USUARIO/nopasaran.git ./install.sh
+sudo REPO_URL=https://github.com/DanielMino19/nopasaran.git ./install.sh
 ```
 
 El instalador pone Docker, clona el repo en `/opt/nopasaran`,

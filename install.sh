@@ -6,7 +6,7 @@
 #
 set -euo pipefail
 
-REPO_URL="${REPO_URL:-https://github.com/TU_USUARIO/nopasaran.git}"
+REPO_URL="${REPO_URL:-https://github.com/DanielMino19/nopasaran.git}"
 INSTALL_DIR="${INSTALL_DIR:-/opt/nopasaran}"
 
 require_root() {

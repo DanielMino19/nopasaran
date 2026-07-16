@@ -156,14 +156,17 @@ límites de recursos simulando hardware barato vía `docker-compose.sim.yml`):
 
 ## Estado del repo / Fase 0
 
-Si esta sección sigue diciendo "pendiente", significa que la sesión que
-escribió este handoff no pudo crear el repo en GitHub porque `gh` no estaba
-autenticado como el usuario dueño de la cuenta destino. Revisar con
-`gh auth status` y, si hace falta, pedirle al usuario que corra
-`gh auth login` en su propia terminal (no funciona vía el prefijo `!` de
-Claude Code: ese canal tampoco tiene TTY para la contraseña/browser flow).
-Una vez creado el repo, falta reemplazar `TU_USUARIO` en `install.sh` y
-`README.md` por la URL real.
+Listo: repo privado creado en `https://github.com/DanielMino19/nopasaran`,
+con `origin` apuntando ahí y `main` con upstream configurado. Placeholders
+`TU_USUARIO` ya reemplazados en `install.sh` y `README.md`.
+
+Nota para el futuro: crear el repo requirió que el usuario corriera
+`gh auth login` **en su propia terminal** (con el prefijo `!` de Claude
+Code no funciona: ese canal tampoco tiene TTY para el flujo de
+contraseña/navegador). Si `gh` queda logueado con varias cuentas a la vez,
+usar `gh auth status` para confirmar cuál está activa antes de crear/pushear
+nada — en esta sesión `gh` cambió de cuenta activa sin que se le pidiera
+explícitamente, así que conviene verificar, no asumir.
 
 ## Convenciones a respetar
 
