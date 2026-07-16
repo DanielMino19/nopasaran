@@ -89,6 +89,29 @@ if [ -n "$sid" ]; then
 else
   echo "    (no se pudo registrar el dominio local todavía; probá desde el panel más tarde)"
 fi
+
+# --- Lista de bloqueo extra (rastreo de apps/redes sociales) --------------
+# Solo listas de rastreo/publicidad genérica probadas: NO agregamos listas
+# que apuntan a dominios compartidos con el contenido real (ej. las que
+# "bloquean todo facebook.com" o los CDN de video de YouTube), porque rompen
+# la app en vez de sacar solo el anuncio. Los anuncios DENTRO de la app de
+# Instagram o YouTube no se pueden bloquear por DNS sin romper la app: ver
+# PRIVACIDAD.md / README para la alternativa real (navegador + bloqueador).
+if [ -n "$sid" ]; then
+  echo "==> Agregando lista de bloqueo de rastreo/publicidad genérica"
+  ya_existe=$(curl -sk "http://127.0.0.1/api/lists" -H "sid: ${sid}" | \
+    grep -c "anudeepND/blacklist/master/adservers.txt" || true)
+  if [ "$ya_existe" -eq 0 ]; then
+    curl -sk -X POST "http://127.0.0.1/api/lists?type=block" -H "sid: ${sid}" \
+      -H "Content-Type: application/json" -d '{
+        "address": "https://raw.githubusercontent.com/anudeepND/blacklist/master/adservers.txt",
+        "comment": "NoPasaran: rastreo/publicidad generica (anudeepND)",
+        "groups": [0],
+        "enabled": true
+      }' >/dev/null
+    curl -sk -X POST "http://127.0.0.1/api/action/gravity" -H "sid: ${sid}" >/dev/null
+  fi
+fi
 echo ""
 echo "======================================================"
 echo " NoPasarán está en marcha. ¡No pasarán... los ads!"

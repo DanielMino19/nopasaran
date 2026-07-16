@@ -154,6 +154,62 @@ límites de recursos simulando hardware barato vía `docker-compose.sim.yml`):
   `id`/endpoint que usa el JS existe y devuelve el shape esperado (probado
   con curl contra el backend real).
 
+## Bugs encontrados probando con un dispositivo real (celular)
+
+Estos aparecieron recién al usar el panel desde un celular de verdad, no
+contra `curl`/stubs. Todos arreglados y confirmados:
+
+- **IP fija sin máscara quedaba en `/32`** (un solo host, sin ruta a la
+  red): si el body de `/api/network` no trae `/24` en `ip_cidr`, ahora se
+  asume `/24` y se avisa en el resultado, en vez de dejar una red rota en
+  silencio.
+- **Dominio local no se actualizaba al cambiar la IP fija**: la API de
+  Pi-hole solo agrega/borra registros de `config/dns/hosts`, no los
+  reemplaza. `Pihole.set_local_a()` ahora borra el registro viejo antes de
+  agregar el nuevo (ver `network_set()`). Sin este fix, el dominio local
+  queda resolviendo a la IP anterior y cualquiera que entre por nombre
+  termina "sin conexión".
+- **Pausar/reactivar hacía un rebuild de gravity innecesario** (`/action/
+  gravity`, lento — reprocesa todas las listas de bloqueo). Se confirmó con
+  Pi-hole real que el cambio de grupo del cliente se aplica al instante sin
+  eso. Se sacó de `_pause_client()`/`_resume_client()`.
+- **TTL de caché asimétrico**: las respuestas bloqueadas duran 2s en caché,
+  pero las normales traen el TTL real del dominio (se vio hasta 228s). Por
+  eso reactivar el bloqueo tardaba mucho más en notarse en un celular que
+  pausarlo. Se agregó la directiva dnsmasq `max-ttl=30` vía
+  `config.misc.dnsmasq_lines` (hilo `_ensure_short_ttl`, autoconfigura al
+  arrancar el panel, idempotente).
+- **Router de ISP con bug de validación**: algunos routers baratos
+  (probado con uno genérico tipo ONT/router de fibra, tabs Status/LAN/WLAN/
+  Service/Admin, sin pestaña WAN visible) rechazan el campo DNS con
+  "Invalid IP address range" aunque la IP esté bien escrita — el bug real
+  parece estar en los otros campos DNS2/DNS3 dejados en `0.0.0.0` (la
+  validación del router probablemente trata "0" como falsy). Workaround:
+  poner la misma IP en los tres campos DNS1/DNS2/DNS3. Documentado en la
+  ayuda del panel (botón "Arreglarlo para toda la casa").
+- **Instagram/YouTube siguen mostrando anuncios**: esperado, no es un bug.
+  Los anuncios viajan en los mismos dominios que el contenido real; bloquear
+  esos dominios rompería la app entera. Se documentó en el README la
+  alternativa real (navegador + uBlock Origin en vez de la app oficial).
+- **Lista de bloqueo extra**: se agregó
+  `anudeepND/blacklist/adservers.txt` (rastreo/publicidad genérica,
+  verificada segura) vía hilo `_ensure_extra_blocklist` + en `install.sh`.
+  **Deliberadamente NO se agregaron** una lista "todo facebook.com" (rompe
+  chat/login, no es solo anuncios) ni una lista de "ads de YouTube" que
+  bloqueaba subdominios de `googlevideo.com` (el mismo CDN que sirve el
+  video real, rompería la reproducción). Revisar cualquier lista nueva
+  antes de agregarla — varias de las que circulan para estos dos casos son
+  demasiado agresivas.
+- **Gotcha de testing, no de producción**: la API de Pi-hole tiene un
+  límite de sesiones concurrentes (`webserver.api.max_sessions`, default
+  16). Probar a mano con `curl -X POST /api/auth` repetidas veces sin
+  reusar el SID agota el límite rápido ("API seats exceeded"). Un
+  restart del contenedor **no lo resetea** (las sesiones se persisten). Se
+  subió a 64 en `/etc/pihole/pihole.toml` en esta instancia de prueba para
+  poder seguir debuggeando. En uso normal (no debuggeando a los gritos con
+  curl) esto no debería pasar: el panel reusa un solo SID cacheado por
+  proceso y las sesiones expiran solas a los 30min.
+
 ## Estado del repo / Fase 0
 
 Listo: repo privado creado en `https://github.com/DanielMino19/nopasaran`,

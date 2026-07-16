@@ -714,6 +714,40 @@ def _ensure_short_ttl():
 threading.Thread(target=_ensure_short_ttl, daemon=True).start()
 
 
+# Lista extra de rastreo/publicidad genérica (no de una app en particular).
+# Deliberadamente NO se agregan listas que bloquean dominios compartidos con
+# contenido real (ej. "todo facebook.com" o el CDN de video de YouTube):
+# rompen la app en vez de sacar el anuncio. Los anuncios DENTRO de apps como
+# Instagram o YouTube no se pueden bloquear por DNS sin romper la app — ver
+# README.md para la alternativa real (navegador + bloqueador tipo uBlock).
+_EXTRA_BLOCKLIST_URL = (
+    "https://raw.githubusercontent.com/anudeepND/blacklist/master/adservers.txt"
+)
+
+
+def _ensure_extra_blocklist():
+    """Al arrancar, agrega (una sola vez) la lista de rastreo extra."""
+    for _ in range(30):
+        try:
+            pihole.auth()
+            lists = pihole._req("GET", "/lists").get("lists", [])
+            if any(l.get("address") == _EXTRA_BLOCKLIST_URL for l in lists):
+                return
+            pihole._req("POST", "/lists?type=block", {
+                "address": _EXTRA_BLOCKLIST_URL,
+                "comment": "NoPasaran: rastreo/publicidad generica (anudeepND)",
+                "groups": [0],
+                "enabled": True,
+            })
+            pihole._req("POST", "/action/gravity")
+            return
+        except Exception:  # noqa: BLE001
+            time.sleep(5)
+
+
+threading.Thread(target=_ensure_extra_blocklist, daemon=True).start()
+
+
 # --------------------------------------------------------------- config
 
 _config_file = Path(os.environ.get("REPO_DIR", "/repo")) / "data" / "config.json"

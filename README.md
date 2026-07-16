@@ -86,6 +86,38 @@ el filtro sin configurar nada en cada uno.
 Consejo: asigná primero una IP fija a la mini PC (desde el panel, sección
 *Dirección IP fija*), así el DNS del router nunca apunta al vacío.
 
+## Qué bloquea bien, y qué no (Instagram, YouTube)
+
+NoPasarán filtra por **DNS**: bloquea el nombre del servidor que sirve el
+anuncio antes de que el dispositivo se conecte. Esto anda muy bien para la
+mayoría de las webs y apps, y para todo el rastreo/analítica de fondo (que
+es la mayor parte de lo que se bloquea).
+
+Tiene un límite real, el mismo que tiene **cualquier** bloqueador de red
+(no es algo particular de NoPasarán): **Instagram y YouTube no se pueden
+dejar 100% sin anuncios solo con esto.**
+
+- **Instagram/Facebook**: el anuncio viaja mezclado con el contenido normal
+  de la app, en los mismos servidores. Bloquear esos servidores rompería
+  la app entera (fotos, chat, todo), no solo el anuncio.
+- **YouTube**: Google mueve a propósito los anuncios del video a la misma
+  infraestructura que el video en sí, para esquivar justamente este tipo de
+  bloqueo. Un filtro de red puede frenar bastante rastreo alrededor, pero no
+  el anuncio insertado en el video de la app oficial.
+
+**La forma real de no ver anuncios ahí** es la misma que ya usás en la
+computadora: un **navegador con bloqueador de anuncios instalado**, en vez
+de la app oficial.
+
+- **Android**: instalá **Firefox** (soporta extensiones completas) o
+  **Kiwi Browser** (Chromium, soporta extensiones de Chrome), agregale
+  **uBlock Origin**, y entrá a `instagram.com` o `m.youtube.com` desde ahí
+  en vez de abrir la app.
+- **iPhone**: Safari admite "bloqueadores de contenido" (buscá alguno gratis
+  en la App Store, ej. AdGuard para Safari). Funciona mejor que nada, pero
+  es más limitado que en Android — las apps oficiales de Instagram/YouTube
+  siguen sin poder bloquearse ahí tampoco.
+
 ## Actualizaciones
 
 El panel compara el commit local con el del repositorio remoto. Cuando
