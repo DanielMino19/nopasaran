@@ -716,7 +716,8 @@ $('btn-net').onclick = async () => {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
-  log.textContent = (r.ok ? '✓ Dirección aplicada\n\n' : '✗ Error\n\n') + r.config + '\n' + (r.output || '');
+  log.textContent = (r.ok ? '✓ Dirección aplicada\n\n' : '✗ Error\n\n') +
+    (r.config ? r.config + '\n' : '') + (r.output || '');
 };
 
 let devicesCache = [];

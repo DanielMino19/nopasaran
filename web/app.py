@@ -249,6 +249,19 @@ def network_get():
 def network_set():
     """Configura IP fija según el backend detectado (y une a WiFi si se pide)."""
     data = request.get_json(force=True)
+
+    # Si no viene la máscara (ej. "192.168.1.10" en vez de ".../24"), nmcli
+    # y netplan la interpretan como /32 (un solo host, sin ruta a la red) y
+    # queda una red rota sin avisar. Mejor asumir /24 (lo normal en una LAN
+    # de casa) y decirlo explícitamente, que fallar en silencio.
+    warning = None
+    ip_cidr = data.get("ip_cidr", "")
+    if ip_cidr and "/" not in ip_cidr:
+        data["ip_cidr"] = f"{ip_cidr}/24"
+        warning = (f"No especificaste la máscara de red, así que se asumió "
+                   f"/24 ({data['ip_cidr']}). Si tu red usa otra, escribila "
+                   f"a mano (ej. 192.168.1.10/24).")
+
     backend = _detect_backend()
     if backend == "networkmanager":
         result = _network_set_networkmanager(data)
@@ -257,6 +270,8 @@ def network_set():
     else:
         result = {"ok": False, "backend": backend,
                    "output": f"Backend de red no soportado: {backend}"}
+    if warning:
+        result["output"] = warning + "\n\n" + (result.get("output") or "")
     return jsonify(result)
 
 
