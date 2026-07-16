@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NoPasarán · Panel de red</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --void: #0a0e14;
+    --panel: #121821;
+    --panel-hi: #1a2430;
+    --line: #26323f;
+    --ink: #dfe6ee;
+    --ink-dim: #7c8b9c;
+    --signal: #4ade80;
+    --signal-dim: #1c6b3f;
+    --alert: #f0883e;
+    --danger: #e5484d;
+    --mono: 'JetBrains Mono', ui-monospace, monospace;
+    --sans: 'Space Grotesk', system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--void);
+    color: var(--ink);
+    font-family: var(--sans);
+    line-height: 1.5;
+    padding: 24px;
+    max-width: 880px;
+    margin: 0 auto;
+    background-image: radial-gradient(circle at 50% -10%, #14202e 0%, var(--void) 55%);
+    min-height: 100vh;
+  }
+  header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    border-bottom: 1px solid var(--line);
+    padding-bottom: 16px;
+    margin-bottom: 8px;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .brand { display: flex; align-items: baseline; gap: 12px; }
+  .brand h1 {
+    font-size: 22px; font-weight: 700; letter-spacing: -0.02em;
+  }
+  .brand .tag {
+    font-family: var(--mono); font-size: 11px; color: var(--ink-dim);
+    text-transform: uppercase; letter-spacing: 0.15em;
+  }
+  .commit {
+    font-family: var(--mono); font-size: 12px; color: var(--ink-dim);
+  }
+
+  /* Línea de vida: el elemento firma. Late cuando el DNS sirve. */
+  .lifeline {
+    margin: 24px 0;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 20px 22px;
+    display: flex;
+    align-items: center;
+    gap: 18px;
+  }
+  .pulse {
+    width: 14px; height: 14px; border-radius: 50%;
+    background: var(--signal);
+    box-shadow: 0 0 0 0 var(--signal);
+    flex-shrink: 0;
+  }
+  .pulse.live { animation: beat 1.8s infinite; }
+  .pulse.down { background: var(--danger); box-shadow: none; animation: none; }
+  @keyframes beat {
+    0%   { box-shadow: 0 0 0 0 rgba(74,222,128,.55); }
+    70%  { box-shadow: 0 0 0 12px rgba(74,222,128,0); }
+    100% { box-shadow: 0 0 0 0 rgba(74,222,128,0); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .pulse.live { animation: none; }
+  }
+  .lifeline .state { font-size: 17px; font-weight: 500; }
+  .lifeline .sub {
+    font-family: var(--mono); font-size: 12px; color: var(--ink-dim); margin-top: 2px;
+  }
+
+  .metrics { display: flex; gap: 10px; margin-left: auto; flex-wrap: wrap; }
+  .metric { text-align: right; }
+  .metric .n { font-family: var(--mono); font-size: 18px; font-weight: 700; }
+  .metric .l {
+    font-size: 10px; color: var(--ink-dim); text-transform: uppercase;
+    letter-spacing: 0.1em;
+  }
+  .metric.blocked .n { color: var(--signal); }
+
+  /* Pausa por dispositivo: la acción más usada, con presencia propia. */
+  .device {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 16px; margin-bottom: 16px; padding: 18px 22px;
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 10px; flex-wrap: wrap;
+    transition: border-color .2s, background .2s;
+  }
+  .device.paused {
+    border-color: var(--alert);
+    background: linear-gradient(180deg, rgba(240,136,62,.06), var(--panel));
+  }
+  .device-title { font-size: 16px; font-weight: 500; }
+  .device.paused .device-title { color: var(--alert); }
+  .device-sub {
+    font-family: var(--mono); font-size: 12px; color: var(--ink-dim);
+    margin-top: 3px;
+  }
+  .device-sub #device-ip { color: var(--ink); }
+
+  .device-controls { display: flex; align-items: center; gap: 10px; }
+  .pause-opts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .pause-label {
+    font-family: var(--mono); font-size: 11px; color: var(--ink-dim);
+    text-transform: uppercase; letter-spacing: 0.1em; margin-right: 2px;
+  }
+  .chip {
+    font-family: var(--mono); font-size: 13px; padding: 7px 13px;
+    border-radius: 999px; border: 1px solid var(--line);
+    background: var(--void); color: var(--ink);
+  }
+  .chip:hover { border-color: var(--alert); color: var(--alert); }
+  .chip-ghost { color: var(--ink-dim); }
+  .chip-ghost:hover { border-color: var(--ink-dim); color: var(--ink); }
+
+  .resume-btn {
+    font-family: var(--sans); font-weight: 500; font-size: 14px;
+    padding: 9px 18px; border-radius: 6px;
+    border: 1px solid var(--signal); background: var(--signal-dim);
+    color: #eafff2;
+  }
+  .resume-btn:hover { background: #237a48; }
+  .countdown {
+    font-family: var(--mono); font-size: 14px; color: var(--alert);
+    font-weight: 700;
+  }
+
+  section {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 20px 22px;
+    margin-bottom: 16px;
+  }
+  section h2 {
+    font-family: var(--mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.14em;
+    color: var(--ink-dim);
+    margin-bottom: 16px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  section h2::before {
+    content: ""; width: 6px; height: 6px; background: var(--signal-dim);
+    border-radius: 1px;
+  }
+
+  .field { margin-bottom: 14px; }
+  .field label {
+    display: block; font-size: 12px; color: var(--ink-dim);
+    margin-bottom: 5px; font-family: var(--mono);
+  }
+  .field input {
+    width: 100%; background: var(--void); border: 1px solid var(--line);
+    color: var(--ink); font-family: var(--mono); font-size: 14px;
+    padding: 10px 12px; border-radius: 6px;
+  }
+  .field input:focus {
+    outline: none; border-color: var(--signal-dim);
+    box-shadow: 0 0 0 2px rgba(74,222,128,.15);
+  }
+  .row { display: flex; gap: 12px; }
+  .row .field { flex: 1; }
+
+  button {
+    font-family: var(--sans); font-weight: 500; font-size: 14px;
+    border: 1px solid var(--line); background: var(--panel-hi);
+    color: var(--ink); padding: 10px 18px; border-radius: 6px;
+    cursor: pointer; transition: border-color .15s, background .15s;
+  }
+  button:hover { border-color: var(--signal-dim); background: #1f2b38; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  button.primary {
+    background: var(--signal-dim); border-color: var(--signal);
+    color: #eafff2;
+  }
+  button.primary:hover { background: #237a48; }
+
+  .update-bar {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 16px; flex-wrap: wrap;
+  }
+  .update-bar .info { font-size: 14px; }
+  .badge {
+    font-family: var(--mono); font-size: 11px; padding: 2px 8px;
+    border-radius: 4px; border: 1px solid var(--line);
+  }
+  .badge.new { color: var(--alert); border-color: var(--alert); }
+  .badge.ok { color: var(--signal); border-color: var(--signal-dim); }
+  .incoming {
+    font-family: var(--mono); font-size: 12px; color: var(--ink-dim);
+    margin-top: 12px; white-space: pre-wrap; line-height: 1.7;
+  }
+
+  .log {
+    font-family: var(--mono); font-size: 12px; color: var(--ink-dim);
+    background: var(--void); border: 1px solid var(--line);
+    border-radius: 6px; padding: 12px; margin-top: 12px;
+    white-space: pre-wrap; max-height: 160px; overflow-y: auto;
+    display: none;
+  }
+  .log.show { display: block; }
+  .kv { display: flex; justify-content: space-between; padding: 6px 0; font-size: 13px; border-bottom: 1px solid var(--line); }
+  .kv:last-child { border: 0; }
+  .kv .k { color: var(--ink-dim); font-family: var(--mono); font-size: 12px; }
+  .kv .v { font-family: var(--mono); }
+  footer {
+    text-align: center; color: var(--ink-dim); font-family: var(--mono);
+    font-size: 11px; margin-top: 24px;
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <h1>NoPasarán</h1>
+    <span class="tag">no pasarán · los ads</span>
+  </div>
+  <span class="commit" id="commit">—</span>
+</header>
+
+<div class="lifeline">
+  <div class="pulse" id="pulse"></div>
+  <div>
+    <div class="state" id="state">Consultando estado…</div>
+    <div class="sub" id="substate">—</div>
+  </div>
+  <div class="metrics">
+    <div class="metric"><div class="n" id="m-queries">—</div><div class="l">consultas hoy</div></div>
+    <div class="metric blocked"><div class="n" id="m-blocked">—</div><div class="l">bloqueadas</div></div>
+    <div class="metric"><div class="n" id="m-pct">—</div><div class="l">% filtrado</div></div>
+  </div>
+</div>
+
+<div class="device" id="device-card">
+  <div class="device-info">
+    <div class="device-title" id="device-title">Filtro activo en este dispositivo</div>
+    <div class="device-sub" id="device-sub">Tu equipo (<span id="device-ip">—</span>) está protegido</div>
+  </div>
+  <div class="device-controls" id="device-controls">
+    <div class="pause-opts" id="pause-opts">
+      <span class="pause-label">Pausar</span>
+      <button class="chip" data-min="5">5 min</button>
+      <button class="chip" data-min="15">15 min</button>
+      <button class="chip" data-min="60">1 hora</button>
+      <button class="chip chip-ghost" data-min="0">sin límite</button>
+    </div>
+    <button class="resume-btn" id="btn-resume" hidden>Reactivar ahora</button>
+  </div>
+</div>
+
+<section>
+  <h2>Actualizaciones</h2>
+  <div class="update-bar">
+    <div class="info">
+      <span id="update-text">Comprobando el repositorio…</span>
+      <span class="badge" id="update-badge">—</span>
+    </div>
+    <div>
+      <button id="btn-check">Comprobar</button>
+      <button class="primary" id="btn-update" disabled>Actualizar ahora</button>
+    </div>
+  </div>
+  <div class="incoming" id="incoming"></div>
+  <div class="log" id="update-log"></div>
+</section>
+
+<section>
+  <h2>Dirección IP fija</h2>
+  <div class="row">
+    <div class="field">
+      <label for="iface">Interfaz</label>
+      <input id="iface" placeholder="eth0">
+    </div>
+    <div class="field">
+      <label for="ip">IP / máscara (CIDR)</label>
+      <input id="ip" placeholder="192.168.1.10/24">
+    </div>
+  </div>
+  <div class="row">
+    <div class="field">
+      <label for="gw">Puerta de enlace</label>
+      <input id="gw" placeholder="192.168.1.1">
+    </div>
+    <div class="field">
+      <label for="dns">DNS ascendente</label>
+      <input id="dns" placeholder="127.0.0.1" value="127.0.0.1">
+    </div>
+  </div>
+  <button class="primary" id="btn-net">Aplicar dirección fija</button>
+  <div class="log" id="net-log"></div>
+</section>
+
+<section>
+  <h2>Servicios</h2>
+  <div id="services"><div class="kv"><span class="k">cargando…</span><span class="v"></span></div></div>
+</section>
+
+<footer>NoPasarán · bloqueador de anuncios de red · reproducible</footer>
+
+<script>
+const $ = (id) => document.getElementById(id);
+
+async function api(path, opts) {
+  const r = await fetch(path, opts);
+  return r.json();
+}
+
+let countdownTimer = null;
+
+async function loadDevice() {
+  try {
+    const d = await api('/api/device');
+    $('device-ip').textContent = d.ip || '—';
+    renderDevice(d.paused, d.remaining_seconds);
+  } catch (e) {
+    $('device-sub').textContent = 'No se pudo consultar el estado del dispositivo';
+  }
+}
+
+function fmtTime(s) {
+  const m = Math.floor(s / 60), sec = s % 60;
+  return m + ':' + String(sec).padStart(2, '0');
+}
+
+function renderDevice(paused, remaining) {
+  const card = $('device-card');
+  const ip = $('device-ip').textContent;
+  if (countdownTimer) { clearInterval(countdownTimer); countdownTimer = null; }
+
+  if (paused) {
+    card.className = 'device paused';
+    $('device-title').textContent = 'Filtro en pausa en este dispositivo';
+    $('pause-opts').hidden = true;
+    $('btn-resume').hidden = false;
+
+    if (remaining != null && remaining > 0) {
+      let left = remaining;
+      const tick = () => {
+        if (left <= 0) { clearInterval(countdownTimer); loadDevice(); return; }
+        $('device-sub').innerHTML = 'Tu equipo (<span id="device-ip">' + ip +
+          '</span>) navega sin bloqueo · se reactiva solo en ' +
+          '<span class="countdown">' + fmtTime(left) + '</span>';
+        left--;
+      };
+      tick();
+      countdownTimer = setInterval(tick, 1000);
+    } else {
+      $('device-sub').innerHTML = 'Tu equipo (<span id="device-ip">' + ip +
+        '</span>) navega sin bloqueo · pausa sin límite';
+    }
+  } else {
+    card.className = 'device';
+    $('device-title').textContent = 'Filtro activo en este dispositivo';
+    $('device-sub').innerHTML = 'Tu equipo (<span id="device-ip">' + ip +
+      '</span>) está protegido';
+    $('pause-opts').hidden = false;
+    $('btn-resume').hidden = true;
+  }
+}
+
+document.querySelectorAll('.chip').forEach((chip) => {
+  chip.onclick = async () => {
+    const min = parseInt(chip.dataset.min, 10);
+    const body = min > 0 ? { minutes: min } : {};
+    document.querySelectorAll('.chip').forEach(c => c.disabled = true);
+    const r = await api('/api/device/pause', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    document.querySelectorAll('.chip').forEach(c => c.disabled = false);
+    if (r.ok) { renderDevice(true, r.remaining_seconds); loadStatus(); }
+    else { $('device-sub').textContent = 'Error: ' + (r.error || 'no se pudo pausar'); }
+  };
+});
+
+$('btn-resume').onclick = async () => {
+  $('btn-resume').disabled = true;
+  const r = await api('/api/device/resume', { method: 'POST' });
+  $('btn-resume').disabled = false;
+  if (r.ok) { renderDevice(false); loadStatus(); }
+  else { $('device-sub').textContent = 'Error: ' + (r.error || 'no se pudo reactivar'); }
+};
+
+async function loadStatus() {
+  try {
+    const s = await api('/api/status');
+    const up = s.pihole_up;
+    $('pulse').className = 'pulse ' + (up ? 'live' : 'down');
+    $('state').textContent = up ? 'Filtrando la red' : 'Pi-hole detenido';
+    $('substate').textContent = up
+      ? 'El servidor DNS está resolviendo y bloqueando anuncios'
+      : 'El contenedor de Pi-hole no está en ejecución';
+
+    const st = s.stats || {};
+    $('m-queries').textContent = fmt(st.dns_queries_today);
+    $('m-blocked').textContent = fmt(st.ads_blocked_today);
+    $('m-pct').textContent = st.ads_percentage_today != null
+      ? Number(st.ads_percentage_today).toFixed(1) + '%' : '—';
+
+    const svc = $('services');
+    svc.innerHTML = '';
+    const names = Object.keys(s.containers);
+    if (!names.length) svc.innerHTML = '<div class="kv"><span class="k">sin contenedores</span><span class="v"></span></div>';
+    for (const n of names) {
+      const div = document.createElement('div');
+      div.className = 'kv';
+      div.innerHTML = `<span class="k">${n}</span><span class="v">${s.containers[n]}</span>`;
+      svc.appendChild(div);
+    }
+  } catch (e) {
+    $('state').textContent = 'Sin conexión con el panel';
+    $('pulse').className = 'pulse down';
+  }
+}
+
+function fmt(n) {
+  if (n == null) return '—';
+  return Number(n).toLocaleString('es');
+}
+
+async function loadNetwork() {
+  const n = await api('/api/network');
+  if (n.interface) $('iface').value = n.interface;
+  if (n.current_ip) $('ip').placeholder = n.current_ip;
+  if (n.gateway) $('gw').placeholder = n.gateway;
+}
+
+async function checkVersion() {
+  $('update-text').textContent = 'Comprobando el repositorio…';
+  const v = await api('/api/version');
+  $('commit').textContent = '#' + (v.local_short || '—');
+  const badge = $('update-badge');
+  if (v.update_available) {
+    $('update-text').textContent = `Hay una versión nueva (${v.commits_behind} commit(s) por delante).`;
+    badge.textContent = 'nueva'; badge.className = 'badge new';
+    $('btn-update').disabled = false;
+    $('incoming').textContent = v.incoming.join('\n');
+  } else {
+    $('update-text').textContent = 'Estás en la última versión.';
+    badge.textContent = 'al día'; badge.className = 'badge ok';
+    $('btn-update').disabled = true;
+    $('incoming').textContent = '';
+  }
+}
+
+$('btn-check').onclick = checkVersion;
+
+$('btn-update').onclick = async () => {
+  const log = $('update-log');
+  log.className = 'log show';
+  log.textContent = 'Actualizando… no cierres esta pestaña.';
+  $('btn-update').disabled = true;
+  const r = await api('/api/update', { method: 'POST' });
+  log.textContent = (r.ok ? '✓ Actualizado\n\n' : '✗ Falló en: ' + r.step + '\n\n') + (r.output || '');
+  if (r.ok) { setTimeout(() => { checkVersion(); loadStatus(); }, 3000); }
+};
+
+$('btn-net').onclick = async () => {
+  const log = $('net-log');
+  const body = {
+    interface: $('iface').value.trim(),
+    ip_cidr: $('ip').value.trim(),
+    gateway: $('gw').value.trim(),
+    dns: $('dns').value.split(',').map(s => s.trim()).filter(Boolean),
+  };
+  if (!body.interface || !body.ip_cidr || !body.gateway) {
+    log.className = 'log show';
+    log.textContent = 'Completá interfaz, IP/máscara y puerta de enlace.';
+    return;
+  }
+  log.className = 'log show';
+  log.textContent = 'Aplicando… puede que pierdas conexión un momento si cambia la IP.';
+  const r = await api('/api/network', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  log.textContent = (r.ok ? '✓ Dirección aplicada\n\n' : '✗ Error\n\n') + r.config + '\n' + (r.output || '');
+};
+
+loadStatus();
+loadDevice();
+loadNetwork();
+checkVersion();
+setInterval(loadStatus, 8000);
+// El estado del dispositivo se refresca solo si no hay una cuenta en curso,
+// para no reiniciar visualmente el reloj cada pocos segundos.
+setInterval(() => { if (!countdownTimer) loadDevice(); }, 8000);
+</script>
+</body>
+</html>

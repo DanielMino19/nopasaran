@@ -1,0 +1,38 @@
+services:
+  pihole:
+    container_name: pihole
+    image: pihole/pihole:latest
+    network_mode: host
+    environment:
+      TZ: "${TZ:-America/Argentina/Buenos_Aires}"
+      FTLCONF_webserver_api_password: "${PIHOLE_PASSWORD:-changeme}"
+      FTLCONF_dns_listeningMode: "all"
+    volumes:
+      - ./data/pihole/etc-pihole:/etc/pihole
+      - ./data/pihole/etc-dnsmasq.d:/etc/dnsmasq.d
+      - ./data/pihole/custom:/etc/pihole/custom
+    cap_add:
+      - NET_ADMIN
+      - SYS_NICE
+    restart: unless-stopped
+
+  panel:
+    container_name: pihole-panel
+    build: ./web
+    network_mode: host
+    environment:
+      TZ: "${TZ:-America/Argentina/Buenos_Aires}"
+      PANEL_PORT: "${PANEL_PORT:-8088}"
+      REPO_DIR: "/repo"
+      PIHOLE_CONTAINER: "pihole"
+      PIHOLE_URL: "http://127.0.0.1"
+      PIHOLE_PASSWORD: "${PIHOLE_PASSWORD:-changeme}"
+      LOCAL_DOMAIN: "${LOCAL_DOMAIN:-nopasaran.lan}"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./:/repo
+      # Netplan para configurar IP fija desde el panel:
+      - /etc/netplan:/etc/netplan
+    cap_add:
+      - NET_ADMIN
+    restart: unless-stopped

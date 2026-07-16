@@ -1,0 +1,104 @@
+# NoPasarán · bloqueador de anuncios de red
+
+Bloqueador de anuncios a nivel de red (DNS) empaquetado para que sea
+**plug and play** sobre una mini PC con Debian. Incluye:
+
+- **Pi-hole** en Docker, filtrando DNS para toda la red.
+- **Panel de control propio** (aparte del admin de Pi-hole) para:
+  - ver el estado y las estadísticas de bloqueo,
+  - **pausar el filtro solo para tu dispositivo** y reactivarlo cuando quieras
+    (el resto de la red sigue protegida),
+  - configurar una **IP fija** vía Netplan desde el navegador,
+  - **comprobar si hay una versión nueva** en este repositorio de Git,
+  - **actualizar con un botón** (`git pull` + recompilar contenedores).
+- **Dominio local** `nopasaran.lan`: entrás por nombre, no por `IP:puerto`.
+- **Arranque automático** con systemd.
+
+## Pausa por dispositivo — cómo funciona
+
+Pi-hole agrupa a los clientes. NoPasarán crea un grupo `sin-filtro` sin
+listas de bloqueo asignadas. Cuando pausás, tu IP entra a ese grupo y navegás
+sin bloqueo; al reactivar, tu IP vuelve al grupo Default (con todas las
+listas). Solo afecta al dispositivo desde el que abriste el panel: los demás
+equipos de la red siguen filtrando anuncios.
+
+Podés pausar **por 5 minutos, 15 minutos, 1 hora, o sin límite**. Las pausas
+con tiempo **se reactivan solas** al vencer, con una cuenta regresiva en el
+panel. El temporizador vive en el servidor (no en el navegador) y se guarda en
+disco, así que la reactivación ocurre aunque cierres la pestaña o se reinicie
+la mini PC: nunca te quedás sin filtro por una pausa olvidada. También podés
+cortar antes con **Reactivar ahora**.
+
+## Requisitos
+
+- Una mini PC (o cualquier x86_64 / ARM64) con **Debian 12** recién instalado.
+- Acceso a internet y a la red local.
+- 1 GB de RAM basta de sobra.
+
+> ⚠️ **Esto no corre en un Arduino.** Un Arduino es un microcontrolador sin
+> sistema operativo; no puede ejecutar un servidor DNS. Una mini PC sí.
+
+## Instalación
+
+En la mini PC, con Debian ya instalado:
+
+```bash
+git clone https://github.com/TU_USUARIO/pihole-appliance.git
+cd pihole-appliance
+sudo REPO_URL=https://github.com/TU_USUARIO/pihole-appliance.git ./install.sh
+```
+
+El instalador pone Docker, clona el repo en `/opt/nopasaran`,
+crea el servicio systemd y levanta todo. Al terminar te muestra las URLs.
+
+## Uso
+
+| Servicio | URL |
+|----------|-----|
+| Panel de control | `http://nopasaran.lan:8088` |
+| Admin de Pi-hole | `http://nopasaran.lan/admin` |
+
+> El dominio `nopasaran.lan` solo resuelve **después** de poner la mini PC
+> como DNS del router (paso siguiente). Antes de eso, entrá por
+> `http://IP_DE_LA_MINIPC:8088`.
+
+### Paso final: apuntar la red al filtro
+
+En la configuración de tu **router**, poné la IP de la mini PC como
+**servidor DNS**. A partir de ahí, todos los dispositivos de la red usan
+el filtro sin configurar nada en cada uno.
+
+Consejo: asigná primero una IP fija a la mini PC (desde el panel, sección
+*Dirección IP fija*), así el DNS del router nunca apunta al vacío.
+
+## Actualizaciones
+
+El panel compara el commit local con el del repositorio remoto. Cuando
+publiques cambios nuevos en Git, aparece el aviso y el botón **Actualizar
+ahora** hace `git pull` y recrea los contenedores. También podés forzarlo:
+
+```bash
+cd /opt/nopasaran && git pull && docker compose up -d --build
+```
+
+## Estructura
+
+```
+pihole-appliance/
+├── docker-compose.yml      # Pi-hole + panel
+├── install.sh              # instalador desde cero
+├── .env.example            # config (copiar a .env)
+├── systemd/nopasaran.service
+└── web/                    # panel de control (Flask + estático)
+    ├── app.py
+    ├── Dockerfile
+    ├── requirements.txt
+    └── static/index.html
+```
+
+## Notas de seguridad
+
+- Cambiá `PIHOLE_PASSWORD` en `.env` antes de exponer nada.
+- El panel monta `docker.sock`, `/etc/netplan` y usa `NET_ADMIN` porque
+  necesita orquestar contenedores y reconfigurar la red. Mantenelo dentro
+  de tu LAN; no lo expongas a internet.

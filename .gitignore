@@ -1,0 +1,7 @@
+.env
+data/
+__pycache__/
+*.pyc
+data/pauses.json
+data/config.json
+nopasaran.tar.gz
