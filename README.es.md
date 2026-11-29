@@ -141,7 +141,6 @@ nopasaran/
 ├── PRIVACIDAD.md
 ├── SEGURIDAD.md
 ├── HARDWARE.md
-├── MONETIZACION.md
 ├── systemd/nopasaran.service
 └── web/                    # panel de control (Flask + estático)
     ├── app.py
@@ -152,7 +151,7 @@ nopasaran/
 
 ## Notas de seguridad
 
-- Cambiá `PIHOLE_PASSWORD` en `.env` antes de exponer nada.
+- `install.sh` genera una `PIHOLE_PASSWORD` aleatoria en `.env` (permisos 600); `docker compose` no arranca sin ella.
 - El panel monta `docker.sock`, `/etc/netplan`, `/var/run/dbus` (para
   NetworkManager) y usa `NET_ADMIN` porque necesita orquestar contenedores y
   reconfigurar la red. Mantenelo dentro de tu LAN; no lo expongas a internet.

@@ -50,8 +50,11 @@ cd "$INSTALL_DIR"
 
 # --- Configuración ------------------------------------------------------------
 if [ ! -f .env ]; then
-  echo "==> Creando .env (editá la contraseña luego)"
+  echo "==> Creando .env con una contraseña aleatoria para Pi-hole"
   cp .env.example .env
+  pass=$(head -c 18 /dev/urandom | base64 | tr -d '/+=')
+  sed -i "s|^PIHOLE_PASSWORD=.*|PIHOLE_PASSWORD=${pass}|" .env
+  chmod 600 .env
 fi
 
 # --- systemd para arranque automático ----------------------------------------

@@ -79,7 +79,7 @@ sudo REPO_URL=https://github.com/DanielMino19/nopasaran.git ./install.sh
 The installer sets up Docker, clones the repo into `/opt/nopasaran`, creates and enables the systemd
 unit, starts the containers, registers the local domain and adds a generic tracker blocklist.
 
-**Before exposing anything, change `PIHOLE_PASSWORD` in `.env`.**
+`install.sh` generates a random `PIHOLE_PASSWORD` in `.env` (mode 600); `docker compose` refuses to start without one.
 
 Final step: set the appliance's IP as the **DNS server in your router**. Every device then uses the filter.
 Giving the appliance a static IP first (panel, "static IP" section) avoids the router pointing at nothing.
@@ -103,7 +103,7 @@ nopasaran/
 │   ├── Dockerfile
 │   ├── requirements.txt
 │   └── static/index.html
-├── PRIVACIDAD.md  SEGURIDAD.md  HARDWARE.md  MONETIZACION.md   # docs (Spanish)
+├── PRIVACIDAD.md  SEGURIDAD.md  HARDWARE.md   # docs (Spanish)
 └── .github/workflows/ci.yml
 ```
 

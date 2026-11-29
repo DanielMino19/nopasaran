@@ -5,7 +5,7 @@ services:
     network_mode: host
     environment:
       TZ: "${TZ:-America/Argentina/Buenos_Aires}"
-      FTLCONF_webserver_api_password: "${PIHOLE_PASSWORD:-changeme}"
+      FTLCONF_webserver_api_password: "${PIHOLE_PASSWORD:?Set PIHOLE_PASSWORD in .env}"
       FTLCONF_dns_listeningMode: "all"
     volumes:
       - ./data/pihole/etc-pihole:/etc/pihole
@@ -26,7 +26,7 @@ services:
       REPO_DIR: "/repo"
       PIHOLE_CONTAINER: "pihole"
       PIHOLE_URL: "http://127.0.0.1"
-      PIHOLE_PASSWORD: "${PIHOLE_PASSWORD:-changeme}"
+      PIHOLE_PASSWORD: "${PIHOLE_PASSWORD:?Set PIHOLE_PASSWORD in .env}"
       LOCAL_DOMAIN: "${LOCAL_DOMAIN:-nopasaran.lan}"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
