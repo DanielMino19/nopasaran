@@ -1,5 +1,7 @@
 # Seguridad · NoPasarán
 
+> **English summary:** trust model. The panel has no login by design and must only be reachable from a trusted LAN; never expose it to the internet. See [README](README.md).
+
 ## Modelo de confianza: LAN, no internet
 
 El panel (`pihole-panel`, puerto 8088) **no tiene login**. Es una decisión

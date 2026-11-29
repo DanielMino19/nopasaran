@@ -1,5 +1,7 @@
 # Monetización · roadmap de opciones (sin decidir todavía)
 
+> **English summary:** exploratory notes on possible business models (selling pre-flashed devices, support, etc.), none implemented. Must never contradict the privacy guarantees.
+
 Este documento es un punto de partida para pensar cómo monetizar NoPasarán,
 no una decisión tomada. Ninguna de estas opciones está implementada; son
 ideas para evaluar y priorizar en otra conversación, una vez que el

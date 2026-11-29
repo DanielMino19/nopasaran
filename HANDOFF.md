@@ -1,5 +1,7 @@
 # HANDOFF · NoPasarán
 
+> **English summary:** internal project handoff/state notes (architecture, tested behaviours, gotchas found against real Pi-hole v6). Written in Spanish.
+
 Contexto completo para continuar el proyecto en Claude Code. Este documento
 lo mantiene cada sesión que trabaja en el repo; es el mapa mental, no el
 código (para eso está el código).
