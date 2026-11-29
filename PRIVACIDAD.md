@@ -1,5 +1,7 @@
 # Privacidad · NoPasarán
 
+> **English summary:** what personal data NoPasarán touches, where it is stored, and what (little) leaves your network. No cloud backend, no telemetry. See [README](README.md).
+
 Este documento explica, sin vueltas, qué datos toca NoPasarán, dónde quedan y
 qué sale de tu red. La idea es que puedas confirmarlo vos mismo leyendo el
 código (`web/app.py`), no que lo tengas que creer de palabra.

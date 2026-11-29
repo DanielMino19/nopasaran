@@ -1,5 +1,7 @@
 # Seguridad · NoPasarán
 
+> **English summary:** trust model. The panel has no login by design and must only be reachable from a trusted LAN; never expose it to the internet. See [README](README.md).
+
 ## Modelo de confianza: LAN, no internet
 
 El panel (`pihole-panel`, puerto 8088) **no tiene login**. Es una decisión
@@ -27,8 +29,8 @@ expuesto fuera de la LAN.
   dispositivo de la red abra puertos solo).
 - Asigná una IP fija a la mini PC (el panel tiene esa función) para que las
   reglas de tu firewall/router no queden apuntando a una IP vieja.
-- Cambiá `PIHOLE_PASSWORD` en `.env` antes de levantar el stack por primera
-  vez; no dejes `changeme`.
+- `install.sh` genera una `PIHOLE_PASSWORD` aleatoria en `.env` (permisos 600)
+  y `docker compose` se niega a arrancar si falta.
 - Si en algún momento agregás acceso remoto (por ejemplo, para administrar
   NoPasarán fuera de casa), hacelo con una VPN hacia tu LAN (WireGuard,
   Tailscale, etc.), nunca exponiendo el panel directo a internet.

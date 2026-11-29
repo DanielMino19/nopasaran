@@ -731,7 +731,7 @@ def _ensure_extra_blocklist():
         try:
             pihole.auth()
             lists = pihole._req("GET", "/lists").get("lists", [])
-            if any(l.get("address") == _EXTRA_BLOCKLIST_URL for l in lists):
+            if any(item.get("address") == _EXTRA_BLOCKLIST_URL for item in lists):
                 return
             pihole._req("POST", "/lists?type=block", {
                 "address": _EXTRA_BLOCKLIST_URL,

@@ -1,5 +1,7 @@
 # Hardware · NoPasarán
 
+> **English summary:** supported hardware targets, real minimum requirements and costs, from a Raspberry Pi Zero 2 W to a mini PC. See [README](README.md).
+
 NoPasarán es 100% Docker: no depende de un sistema operativo ni de una
 arquitectura de CPU en particular, más allá de que exista una imagen Docker
 para esa plataforma (Pi-hole y `python:3.12-slim` publican imágenes
